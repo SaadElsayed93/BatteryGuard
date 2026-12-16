@@ -1,0 +1,25 @@
+# Build artifacts
+build/
+*.apk
+*.ap_
+*.apk.idsig
+*.dex
+*.class
+*.flat
+
+# Signing keys & secrets (NEVER commit!)
+*.jks
+*.keystore
+*.p12
+*.pk8
+*.pem
+local.properties
+
+# IDE & OS files
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc

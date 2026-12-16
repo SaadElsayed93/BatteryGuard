@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>BatteryGuard — مراقب البطارية والنت</title>
+<style>
+  :root {
+    --bg: #0B0F17;
+    --card: #131B2A;
+    --card2: #1A2438;
+    --border: rgba(148,163,184,0.14);
+    --text: #F1F5F9;
+    --muted: #94A3B8;
+    --green: #10B981;
+    --green-soft: rgba(16,185,129,0.16);
+    --blue: #38BDF8;
+    --blue-soft: rgba(56,189,248,0.16);
+    --purple: #A78BFA;
+    --amber: #F59E0B;
+    --amber-soft: rgba(245,158,11,0.16);
+    --red: #EF4444;
+    --red-soft: rgba(239,68,68,0.16);
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, 'Segoe UI', Roboto, Tahoma, sans-serif;
+    font-size: 14px; line-height: 1.45;
+    overflow-x: hidden;
+  }
+  body { padding-bottom: 78px; }
+
+  /* Top Header */
+  .topbar {
+    position: sticky; top: 0; z-index: 30;
+    background: rgba(11,15,23,0.92); backdrop-filter: blur(12px);
+    padding: 12px 16px 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; }
+  .brand-dot {
+    width: 32px; height: 32px; border-radius: 10px;
+    background: linear-gradient(135deg, #10B981, #059669);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 900; color: #052e16; font-size: 17px;
+    box-shadow: 0 4px 14px rgba(16,185,129,0.35);
+  }
+  .brand-title { font-weight: 800; font-size: 15.5px; letter-spacing: 0.2px; }
+  .brand-sub { font-size: 11px; color: var(--muted); }
+  .top-actions { display: flex; gap: 8px; }
+  .pill-btn {
+    background: var(--card2); border: 1px solid var(--border); color: var(--text);
+    padding: 6px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+    cursor: pointer;
+  }
+  .pill-btn:active { opacity: 0.7; transform: scale(0.97); }
+
+  /* Main Views */
+  .view { display: none; padding: 12px 14px 16px; animation: fadeIn .18s ease; }
+  .view.active { display: block; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Cards */
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px; margin-bottom: 12px;
+  }
+  .card-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .card-title { font-weight: 800; font-size: 14px; color: var(--text); }
+  .badge {
+    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .badge.green { background: var(--green-soft); color: #34D399; }
+  .badge.blue  { background: var(--blue-soft);  color: #7DD3FC; }
+  .badge.amber { background: var(--amber-soft); color: #FBBF24; }
+  .badge.red   { background: var(--red-soft);   color: #FCA5A5; }
+  .badge.muted { background: rgba(148,163,184,0.14); color: var(--muted); }
+
+  /* Hero Battery Gauge */
+  .gauge-wrap { display: flex; flex-direction: column; align-items: center; padding: 6px 0 4px; }
+  .gauge-box { position: relative; width: 176px; height: 176px; }
+  .gauge-center {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+  }
+  .gauge-pct { font-size: 40px; font-weight: 900; line-height: 1; letter-spacing: -1px; }
+  .gauge-state { font-size: 12px; font-weight: 700; margin-top: 4px; color: #34D399; }
+  .gauge-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  /* Grids */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .stat-tile {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 11px 12px;
+  }
+  .stat-lbl { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .stat-val { font-size: 18px; font-weight: 800; color: var(--text); direction: ltr; unicode-bidi: isolate; display: inline-block; }
+  .stat-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  /* Chips & Filter Bars */
+  .chip-row {
+    display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 8px;
+    scrollbar-width: none;
+  }
+  .chip-row::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: 0 0 auto;
+    background: var(--card2); border: 1px solid var(--border); color: var(--muted);
+    padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    cursor: pointer; transition: all .15s;
+  }
+  .chip.active { background: #10B981; border-color: #10B981; color: #052e16; }
+  .chip.blue.active { background: #38BDF8; border-color: #38BDF8; color: #082f49; }
+  .chip.amber.active { background: #F59E0B; border-color: #F59E0B; color: #451a03; }
+
+  /* Custom Date Box */
+  .custom-date-box {
+    display: none; background: var(--card2); border: 1px solid var(--border);
+    border-radius: 12px; padding: 10px; margin-bottom: 10px;
+  }
+  .custom-date-box.show { display: block; }
+  .date-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+  .date-grid label { font-size: 11px; color: var(--muted); display: block; margin-bottom: 3px; }
+  input[type="datetime-local"], input[type="text"], input[type="number"] {
+    width: 100%; background: #0B0F17; border: 1px solid var(--border);
+    color: var(--text); border-radius: 10px; padding: 8px 10px; font-size: 12.5px;
+    outline: none;
+  }
+  input:focus { border-color: #38BDF8; }
+  .btn-primary {
+    width: 100%; background: linear-gradient(135deg, #10B981, #059669);
+    border: none; color: #052e16; font-weight: 800; font-size: 13px;
+    padding: 10px 14px; border-radius: 11px; cursor: pointer;
+  }
+  .btn-secondary {
+    width: 100%; background: var(--card2); border: 1px solid var(--border);
+    color: var(--text); font-weight: 700; font-size: 13px;
+    padding: 10px 14px; border-radius: 11px; cursor: pointer;
+  }
+
+  /* App & Network Rows */
+  .app-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 0; border-bottom: 1px solid var(--border);
+  }
+  .app-row:last-child { border-bottom: none; padding-bottom: 2px; }
+  .app-icon {
+    width: 38px; height: 38px; border-radius: 10px; flex-shrink: 0;
+    background: var(--card2); object-fit: cover;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 14px; color: var(--blue);
+  }
+  .app-info { flex: 1; min-width: 0; }
+  .app-name {
+    font-weight: 700; font-size: 13.5px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .app-meta { font-size: 11px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  .app-val { text-align: left; flex-shrink: 0; direction: ltr; }
+  .app-val-main { font-weight: 800; font-size: 13.5px; color: var(--text); }
+  .app-val-sub { font-size: 10.5px; color: var(--muted); }
+  .bar-track {
+    height: 5px; width: 100%; background: rgba(148,163,184,0.14);
+    border-radius: 99px; overflow: hidden; margin-top: 5px; display: flex;
+  }
+  .bar-fill-green { background: var(--green); height: 100%; }
+  .bar-fill-blue  { background: var(--blue);  height: 100%; }
+  .bar-fill-amber { background: var(--amber); height: 100%; }
+
+  /* Alert Banner */
+  .alert-banner {
+    background: var(--red-soft); border: 1px solid rgba(239,68,68,0.35);
+    color: #FECACA; border-radius: 12px; padding: 10px 12px;
+    font-size: 12px; margin-bottom: 10px; display: none;
+  }
+  .alert-banner.show { display: block; }
+
+  /* Charts */
+  .chart-wrap { width: 100%; position: relative; }
+  .chart-tip {
+    font-size: 11.5px; color: var(--blue); text-align: center;
+    min-height: 18px; margin-top: 4px; font-weight: 600;
+  }
+
+  /* Switch */
+  .setting-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 0; border-bottom: 1px solid var(--border); gap: 10px;
+  }
+  .setting-row:last-child { border-bottom: none; }
+  .switch { position: relative; width: 44px; height: 24px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; background: #334155; border-radius: 999px;
+    transition: .2s; cursor: pointer;
+  }
+  .slider:before {
+    content: ""; position: absolute; height: 18px; width: 18px; left: 3px; bottom: 3px;
+    background: #fff; border-radius: 50%; transition: .2s;
+  }
+  input:checked + .slider { background: #10B981; }
+  input:checked + .slider:before { transform: translateX(20px); }
+
+  /* Bottom Nav */
+  .bottom-nav {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
+    background: rgba(15,22,36,0.96); backdrop-filter: blur(14px);
+    border-top: 1px solid var(--border);
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    padding: 6px 4px 10px;
+  }
+  .nav-item {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; background: none; border: none; color: var(--muted);
+    font-size: 10.5px; font-weight: 700; cursor: pointer; padding: 4px 2px;
+  }
+  .nav-item.active { color: #34D399; }
+  .nav-ico { font-size: 18px; line-height: 1.1; }
+
+  .empty-msg { text-align: center; color: var(--muted); padding: 22px 10px; font-size: 13px; }
+  .toast {
+    position: fixed; bottom: 86px; left: 50%; transform: translateX(-50%);
+    background: #1E293B; color: #F8FAFC; border: 1px solid #38BDF8;
+    padding: 9px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+    z-index: 99; display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    <div class="brand-dot">⚡</div>
+    <div>
+      <div class="brand-title">BatteryGuard</div>
+      <div class="brand-sub" id="hdrModel">مراقب البطارية والإنترنت</div>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button class="pill-btn" onclick="toggleLang()" id="langBtn">EN</button>
+    <button class="pill-btn" onclick="refreshCurrentTab()">↻</button>
+  </div>
+</div>
+
+<!-- ================= TAB 1: DASHBOARD ================= -->
+<div id="tab-dash" class="view active">
+  <div id="permBanner" class="alert-banner">
+    <div style="font-weight:800;margin-bottom:4px;" data-i18n="perm_title">مطلوب صلاحية Usage Access</div>
+    <div data-i18n="perm_desc">عشان نقرأ استهلاك النت والتطبيقات بدقة 100%، فعّل صلاحية الاستخدام لـ BatteryGuard.</div>
+    <button class="btn-primary" style="margin-top:8px;" onclick="AndroidBridge.openUsageAccessSettings()" data-i18n="open_perm">فتح الإعدادات</button>
+  </div>
+
+  <div id="standbyWarn" class="alert-banner"></div>
+
+  <div class="card">
+    <div class="gauge-wrap">
+      <div class="gauge-box">
+        <svg viewBox="0 0 180 180" width="176" height="176">
+          <circle cx="90" cy="90" r="76" fill="none" stroke="rgba(148,163,184,0.14)" stroke-width="13"/>
+          <circle id="gaugeRing" cx="90" cy="90" r="76" fill="none" stroke="#10B981" stroke-width="13"
+                  stroke-linecap="round" stroke-dasharray="477.5" stroke-dashoffset="180"
+                  transform="rotate(-90 90 90)" style="transition:stroke-dashoffset .5s ease, stroke .3s;"/>
+        </svg>
+        <div class="gauge-center">
+          <div class="gauge-pct" id="dPct">--%</div>
+          <div class="gauge-state" id="dState">...</div>
+          <div class="gauge-sub" id="dEst">--</div>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:center;gap:8px;margin-top:6px;flex-wrap:wrap;">
+      <span class="badge green" id="dHealthBadge">الحالة: جيد</span>
+      <span class="badge blue" id="dNetBadge">Wi-Fi</span>
+      <span class="badge muted" id="dChargeMah">-- mAh</span>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="stat-tile">
+      <div class="stat-lbl" data-i18n="live_power">الطاقة / التيار الآن</div>
+      <div class="stat-val" id="dWatts">-- W</div>
+      <div class="stat-sub" id="dMa">-- mA • -- V</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-lbl" data-i18n="batt_temp">حرارة البطارية</div>
+      <div class="stat-val" id="dTemp">-- °C</div>
+      <div class="stat-sub" id="dTempLbl">--</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-lbl" data-i18n="sot_rate">استهلاك الشاشة مفتوحة</div>
+      <div class="stat-val" id="dSotRate">-- %/h</div>
+      <div class="stat-sub" id="dSotTime">وقت الشاشة: --</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-lbl" data-i18n="off_rate">استهلاك وضع الاستعداد</div>
+      <div class="stat-val" id="dOffRate">-- %/h</div>
+      <div class="stat-sub" id="dDeepSleep">نوم عميق: --%</div>
+    </div>
+  </div>
+
+  <div class="card" onclick="switchTab('net')" style="cursor:pointer;">
+    <div class="card-hdr">
+      <span class="card-title" data-i18n="net_24h_title">استهلاك الإنترنت (آخر 24 ساعة)</span>
+      <span class="badge blue" data-i18n="details_arrow">التفاصيل ◀</span>
+    </div>
+    <div class="grid2" style="margin-bottom:0;">
+      <div style="background:var(--card2);padding:10px;border-radius:11px;">
+        <div class="stat-lbl">Wi-Fi</div>
+        <div class="stat-val" style="font-size:16px;color:#38BDF8;" id="dWifi24">--</div>
+      </div>
+      <div style="background:var(--card2);padding:10px;border-radius:11px;">
+        <div class="stat-lbl" data-i18n="mobile_data">بيانات الهاتف</div>
+        <div class="stat-val" style="font-size:16px;color:#F59E0B;" id="dMob24">--</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= TAB 2: HISTORY & ADVANCED STATS ================= -->
+<div id="tab-hist" class="view">
+  <div class="chip-row" id="hRangeChips">
+    <button class="chip" data-r="unplug" onclick="setHistRange('unplug',this)" data-i18n="r_unplug">منذ الشحن</button>
+    <button class="chip" data-r="6h" onclick="setHistRange('6h',this)">6 ساعات</button>
+    <button class="chip active" data-r="24h" onclick="setHistRange('24h',this)">24 ساعة</button>
+    <button class="chip" data-r="3d" onclick="setHistRange('3d',this)">3 أيام</button>
+    <button class="chip" data-r="7d" onclick="setHistRange('7d',this)">أسبوع</button>
+    <button class="chip" data-r="30d" onclick="setHistRange('30d',this)">شهر</button>
+    <button class="chip amber" data-r="custom" onclick="setHistRange('custom',this)">تاريخ مخصص</button>
+  </div>
+
+  <div id="hCustomBox" class="custom-date-box">
+    <div class="date-grid">
+      <div><label data-i18n="from">من</label><input type="datetime-local" id="hFrom"></div>
+      <div><label data-i18n="to">إلى</label><input type="datetime-local" id="hTo"></div>
+    </div>
+    <button class="btn-primary" onclick="loadHistory()" data-i18n="apply_filter">تطبيق الفلتر</button>
+  </div>
+
+  <div class="chip-row" id="hModeChips">
+    <button class="chip blue active" data-m="ALL" onclick="setHistMode('ALL',this)">الكل</button>
+    <button class="chip blue" data-m="DISCHARGING" onclick="setHistMode('DISCHARGING',this)">تفريغ فقط</button>
+    <button class="chip blue" data-m="CHARGING" onclick="setHistMode('CHARGING',this)">شحن فقط</button>
+    <button class="chip blue" data-m="SCREEN_ON" onclick="setHistMode('SCREEN_ON',this)">شاشة مفتوحة</button>
+    <button class="chip blue" data-m="SCREEN_OFF" onclick="setHistMode('SCREEN_OFF',this)">وضع الاستعداد</button>
+  </div>
+
+  <div class="chip-row" id="hNetChips">
+    <button class="chip active" data-n="ALL" onclick="setHistNet('ALL',this)">كل الشبكات</button>
+    <button class="chip" data-n="WIFI" onclick="setHistNet('WIFI',this)">Wi-Fi</button>
+    <button class="chip" data-n="MOBILE" onclick="setHistNet('MOBILE',this)">بيانات الهاتف</button>
+    <button class="chip amber" id="hAnomBtn" onclick="toggleHistAnom(this)">⚠ الشذوذ والحرارة فقط</button>
+  </div>
+
+  <div class="grid3">
+    <div class="stat-tile">
+      <div class="stat-lbl">استهلاك الفترة</div>
+      <div class="stat-val" style="font-size:15px;" id="hDrainPct">--%</div>
+      <div class="stat-sub" id="hDrainMah">-- mAh</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-lbl">وقت الشاشة</div>
+      <div class="stat-val" style="font-size:15px;" id="hSot">--</div>
+      <div class="stat-sub" id="hCmpBadge">--</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-lbl">أقصى حرارة</div>
+      <div class="stat-val" style="font-size:15px;" id="hPeakT">--°C</div>
+      <div class="stat-sub" id="hDeep">نوم: --%</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr">
+      <span class="card-title">منحنى البطارية (%) والحرارة (°C)</span>
+      <span class="badge muted" id="hSampleCnt">0 قراءة</span>
+    </div>
+    <div class="chart-wrap" id="histChartWrap"></div>
+    <div class="chart-tip" id="histChartTip">اضغط على أي نقطة في الرسم لمعرفة التفاصيل</div>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr">
+      <span class="card-title">توزيع الاستهلاك (شاشة مفتوحة vs استعداد vs شبكات)</span>
+    </div>
+    <div id="histDonutWrap" style="display:flex;align-items:center;gap:14px;"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr">
+      <span class="card-title">جلسات الشحن المسجلة</span>
+    </div>
+    <div id="hSessionsList"></div>
+  </div>
+</div>
+
+<!-- ================= TAB 3: NETWORK USAGE (WIFI + MOBILE DATA!) ================= -->
+<div id="tab-net" class="view">
+  <div class="chip-row" id="nRangeChips">
+    <button class="chip" data-r="1h" onclick="setNetRange('1h',this)">آخر ساعة</button>
+    <button class="chip" data-r="6h" onclick="setNetRange('6h',this)">6 ساعات</button>
+    <button class="chip active" data-r="24h" onclick="setNetRange('24h',this)">آخر يوم</button>
+    <button class="chip" data-r="7d" onclick="setNetRange('7d',this)">آخر أسبوع</button>
+    <button class="chip" data-r="30d" onclick="setNetRange('30d',this)">آخر شهر</button>
+    <button class="chip amber" data-r="custom" onclick="setNetRange('custom',this)">وقت مخصص</button>
+  </div>
+
+  <div id="nCustomBox" class="custom-date-box">
+    <div class="date-grid">
+      <div><label>من تاريخ / ساعة</label><input type="datetime-local" id="nFrom"></div>
+      <div><label>إلى تاريخ / ساعة</label><input type="datetime-local" id="nTo"></div>
+    </div>
+    <button class="btn-primary" onclick="loadNetwork()">عرض استهلاك الفترة المحددة</button>
+  </div>
+
+  <div class="grid2">
+    <div class="stat-tile" style="border-color:rgba(56,189,248,0.35);">
+      <div class="stat-lbl" style="color:#7DD3FC;font-weight:700;">📶 إجمالي Wi-Fi</div>
+      <div class="stat-val" style="color:#38BDF8;" id="nWifiTot">--</div>
+      <div class="stat-sub" id="nWifiSplit">↓ -- • ↑ --</div>
+    </div>
+    <div class="stat-tile" style="border-color:rgba(245,158,11,0.35);">
+      <div class="stat-lbl" style="color:#FCD34D;font-weight:700;">📡 بيانات الهاتف (Mobile)</div>
+      <div class="stat-val" style="color:#F59E0B;" id="nMobTot">--</div>
+      <div class="stat-sub" id="nMobSplit">↓ -- • ↑ --</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr">
+      <span class="card-title">توزيع الاستهلاك الزمني (Wi-Fi vs بيانات)</span>
+      <span class="badge green" id="nGrandTot">--</span>
+    </div>
+    <div id="netBarChart"></div>
+  </div>
+
+  <div class="chip-row" id="nFilterChips">
+    <button class="chip blue active" data-f="ALL" onclick="setNetFilter('ALL',this)">الكل</button>
+    <button class="chip blue" data-f="WIFI" onclick="setNetFilter('WIFI',this)">Wi-Fi فقط</button>
+    <button class="chip amber" data-f="MOBILE" onclick="setNetFilter('MOBILE',this)">الداتا فقط</button>
+    <button class="chip" id="nSysBtn" onclick="toggleNetSys(this)">إظهار تطبيقات النظام</button>
+  </div>
+
+  <div style="margin-bottom:10px;">
+    <input type="text" id="nSearch" placeholder="🔍 ابحث عن تطبيق معين..." oninput="renderNetApps()">
+  </div>
+
+  <div class="card">
+    <div class="card-hdr">
+      <span class="card-title">استهلاك كل تطبيق بالتفصيل</span>
+      <span class="badge muted" id="nAppCnt">0 تطبيق</span>
+    </div>
+    <div id="netAppsList"><div class="empty-msg">جارٍ حساب استهلاك النت...</div></div>
+  </div>
+</div>
+
+<!-- ================= TAB 4: APPS & BATTERY DRAIN ================= -->
+<div id="tab-apps" class="view">
+  <div class="chip-row" id="aRangeChips">
+    <button class="chip" data-r="6h" onclick="setAppRange('6h',this)">6 ساعات</button>
+    <button class="chip active" data-r="24h" onclick="setAppRange('24h',this)">آخر يوم</button>
+    <button class="chip" data-r="7d" onclick="setAppRange('7d',this)">آخر أسبوع</button>
+    <button class="chip" data-r="30d" onclick="setAppRange('30d',this)">آخر شهر</button>
+  </div>
+
+  <div class="chip-row">
+    <button class="chip blue active" id="aSortDrain" onclick="setAppSort('DRAIN',this)">الأكثر استهلاكاً</button>
+    <button class="chip blue" id="aSortRecent" onclick="setAppSort('RECENT',this)">الأحدث استخداماً</button>
+    <button class="chip" id="aSysBtn" onclick="toggleAppSys(this)">إظهار النظام</button>
+  </div>
+
+  <div style="margin-bottom:10px;">
+    <input type="text" id="aSearch" placeholder="🔍 ابحث عن تطبيق..." oninput="renderAppList()">
+  </div>
+
+  <div class="grid2">
+    <div class="stat-tile">
+      <div class="stat-lbl">إجمالي وقت الشاشة النشط</div>
+      <div class="stat-val" style="font-size:17px;" id="aTotFg">--</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-lbl">الاستهلاك التقديري</div>
+      <div class="stat-val" style="font-size:17px;color:#34D399;" id="aTotMah">-- mAh</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr">
+      <span class="card-title">استهلاك التطبيقات للبطارية</span>
+      <span class="badge muted" id="aCnt">0</span>
+    </div>
+    <div id="appsList"><div class="empty-msg">جارٍ قراءة بيانات التطبيقات...</div></div>
+  </div>
+</div>
+
+<!-- ================= TAB 5: HEALTH & ALERTS ================= -->
+<div id="tab-health" class="view">
+  <div class="card">
+    <div class="card-hdr">
+      <span class="card-title">صحة البطارية التقديرية (AccuBattery Method)</span>
+      <span class="badge green" id="hlthBadge">--%</span>
+    </div>
+    <div class="grid2" style="margin-bottom:8px;">
+      <div style="background:var(--card2);padding:10px;border-radius:11px;">
+        <div class="stat-lbl">السعة الفعلية المقدّرة</div>
+        <div class="stat-val" style="font-size:17px;color:#34D399;" id="hlthEstMah">-- mAh</div>
+        <div class="stat-sub" id="hlthSessions">بناءً على 0 جلسة شحن</div>
+      </div>
+      <div style="background:var(--card2);padding:10px;border-radius:11px;">
+        <div class="stat-lbl">سعة المصنع (Design)</div>
+        <div class="stat-val" style="font-size:17px;" id="hlthDesignMah">5000 mAh</div>
+        <div class="stat-sub" id="hlthCycles">دورات الشحن: --</div>
+      </div>
+    </div>
+    <div style="font-size:11.5px;color:var(--muted);">
+      يتم حساب السعة الحقيقية تلقائياً بعد كل جلسة شحن تزيد عن +15% (مثلاً من 20% إلى 80%) عبر عداد الشحنة الحقيقي للهاردوير.
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr"><span class="card-title">التنبيهات الذكية والإعدادات</span></div>
+    <div class="setting-row">
+      <div>
+        <div style="font-weight:700;">تنبيه حد الشحن الآمن</div>
+        <div style="font-size:11px;color:var(--muted);">ينبهك تفصل الشاحن لحماية عمر البطارية</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="sChgAlert" onchange="saveCfg()"><span class="slider"></span></label>
+    </div>
+    <div class="setting-row">
+      <div><div style="font-weight:700;">نسبة تنبيه الشحن (%)</div></div>
+      <input type="number" id="sChgPct" value="80" min="50" max="100" style="width:82px;text-align:center;" onchange="saveCfg()">
+    </div>
+    <div class="setting-row">
+      <div>
+        <div style="font-weight:700;">تحذير ارتفاع الحرارة</div>
+        <div style="font-size:11px;color:var(--muted);">إشعار فوري عند تجاوز الحرارة المحددة</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="sTempAlert" onchange="saveCfg()"><span class="slider"></span></label>
+    </div>
+    <div class="setting-row">
+      <div><div style="font-weight:700;">الحد الأقصى للحرارة (°C)</div></div>
+      <input type="number" id="sMaxTemp" value="42" min="35" max="55" style="width:82px;text-align:center;" onchange="saveCfg()">
+    </div>
+    <div class="setting-row">
+      <div><div style="font-weight:700;">سعة البطارية الأصلية (mAh)</div></div>
+      <input type="number" id="sDesign" value="5000" min="1500" max="10000" style="width:94px;text-align:center;" onchange="saveCfg()">
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr"><span class="card-title">أدوات وتصدير التقارير</span></div>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <button class="btn-primary" onclick="doExport()">📥 تصدير تقرير آخر 7 أيام (JSON إلى Downloads)</button>
+      <button class="btn-secondary" onclick="AndroidBridge.openBatteryOptSettings()">⚙ استثناء التطبيق من توفير طاقة شاومي</button>
+      <button class="btn-secondary" onclick="AndroidBridge.openUsageAccessSettings()">🔐 إعدادات صلاحية الوصول للاستخدام</button>
+    </div>
+  </div>
+</div>
+
+<!-- BOTTOM NAVIGATION (5 TABS!) -->
+<nav class="bottom-nav">
+  <button class="nav-item active" id="nav-dash" onclick="switchTab('dash')"><span class="nav-ico">⚡</span><span>الرئيسية</span></button>
+  <button class="nav-item" id="nav-hist" onclick="switchTab('hist')"><span class="nav-ico">📊</span><span>السجل</span></button>
+  <button class="nav-item" id="nav-net"  onclick="switchTab('net')"><span class="nav-ico">📶</span><span>النت</span></button>
+  <button class="nav-item" id="nav-apps" onclick="switchTab('apps')"><span class="nav-ico">📱</span><span>التطبيقات</span></button>
+  <button class="nav-item" id="nav-health" onclick="switchTab('health')"><span class="nav-ico">❤️</span><span>الصحة</span></button>
+</nav>
+
+<div id="toast" class="toast"></div>
+
+<script>
+let currentTab = 'dash';
+let lang = 'ar';
+
+// Filter states
+let hRange = '24h', hMode = 'ALL', hNet = 'ALL', hAnom = false;
+let nRange = '24h', nFilter = 'ALL', nSys = false, nCacheData = null;
+let aRange = '24h', aSort = 'DRAIN', aSys = false, aCacheData = null;
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(window._tt);
+  window._tt = setTimeout(() => t.style.display = 'none', 2800);
+}
+
+function fmtBytes(b) {
+  if (!b || b <= 0) return '0 B';
+  if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
+  if (b >= 1048576)    return (b / 1048576).toFixed(1) + ' MB';
+  if (b >= 1024)       return (b / 1024).toFixed(0) + ' KB';
+  return b + ' B';
+}
+
+function fmtMins(m) {
+  m = Math.round(m || 0);
+  if (m < 60) return m + 'د';
+  const h = Math.floor(m / 60), r = m % 60;
+  return h + 'س ' + r + 'د';
+}
+
+function fmtTime(ts) {
+  const d = new Date(ts);
+  return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+}
+
+function fmtDateTime(ts) {
+  const d = new Date(ts);
+  return (d.getMonth()+1) + '/' + d.getDate() + ' ' + fmtTime(ts);
+}
+
+function toInputLocal(ts) {
+  const d = new Date(ts - new Date().getTimezoneOffset() * 60000);
+  return d.toISOString().slice(0, 16);
+}
+
+function rangeToMs(r, fromId, toId) {
+  const now = Date.now();
+  if (r === 'unplug') return [0, now];
+  if (r === '1h')  return [now - 3600000, now];
+  if (r === '6h')  return [now - 6*3600000, now];
+  if (r === '24h') return [now - 24*3600000, now];
+  if (r === '3d')  return [now - 3*86400000, now];
+  if (r === '7d')  return [now - 7*86400000, now];
+  if (r === '30d') return [now - 30*86400000, now];
+  if (r === 'custom') {
+    const f = document.getElementById(fromId).value;
+    const t = document.getElementById(toId).value;
+    const s = f ? new Date(f).getTime() : (now - 86400000);
+    const e = t ? new Date(t).getTime() : now;
+    return [Math.min(s, e), Math.max(s, e)];
+  }
+  return [now - 86400000, now];
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('tab-' + tab).classList.add('active');
+  document.getElementById('nav-' + tab).classList.add('active');
+  refreshCurrentTab();
+}
+
+function refreshCurrentTab() {
+  if (currentTab === 'dash') loadDashboard();
+  else if (currentTab === 'hist') loadHistory();
+  else if (currentTab === 'net') loadNetwork();
+  else if (currentTab === 'apps') loadApps();
+  else if (currentTab === 'health') loadHealth();
+}
+
+function toggleLang() {
+  lang = (lang === 'ar') ? 'en' : 'ar';
+  document.documentElement.dir = (lang === 'ar') ? 'rtl' : 'ltr';
+  document.getElementById('langBtn').textContent = (lang === 'ar') ? 'EN' : 'عربي';
+  try { AndroidBridge.saveSettings(JSON.stringify({lang})); } catch(e){}
+  toast(lang === 'ar' ? 'تم التبديل للعربية' : 'Switched to English layout');
+}
+
+/* ===== TAB 1: DASHBOARD ===== */
+function loadDashboard() {
+  if (typeof AndroidBridge === 'undefined') return;
+  const d = JSON.parse(AndroidBridge.getLiveTelemetry());
+  if (d.error) return;
+  document.getElementById('hdrModel').textContent = (d.model || 'Android') + ' • مراقب البطارية والنت';
+  document.getElementById('permBanner').classList.toggle('show', !d.usage_granted);
+
+  const pct = d.level || 0;
+  document.getElementById('dPct').textContent = pct + '%';
+  const circ = 477.5;
+  const ring = document.getElementById('gaugeRing');
+  ring.style.strokeDashoffset = circ * (1 - pct / 100);
+  const ringCol = d.charging ? '#10B981' : (pct <= 20 ? '#EF4444' : (pct <= 45 ? '#F59E0B' : '#38BDF8'));
+  ring.style.stroke = ringCol;
+
+  const stEl = document.getElementById('dState');
+  if (d.full) { stEl.textContent = 'مشحونة بالكامل'; stEl.style.color = '#34D399'; }
+  else if (d.charging) { stEl.textContent = '⚡ جاري الشحن (' + d.charge_type + ')'; stEl.style.color = '#34D399'; }
+  else { stEl.textContent = 'تفريغ طبيعي'; stEl.style.color = '#7DD3FC'; }
+
+  const k = d.since_kpis || {};
+  const estEl = document.getElementById('dEst');
+  if (d.charging && d.current_ma > 50) {
+    const remMah = Math.max(0, (100 - pct) / 100 * (d.design_mah || 5000));
+    const hrs = remMah / Math.abs(d.current_ma);
+    estEl.textContent = 'متبقي للشحن الكامل ~ ' + fmtMins(hrs * 60);
+  } else if (!d.charging && k.sot_drain_rate > 1) {
+    estEl.textContent = 'الوقت المتوقع ~ ' + fmtMins((pct / k.sot_drain_rate) * 60);
+  } else {
+    estEl.textContent = d.tech + ' • ' + (d.voltage_mv/1000).toFixed(2) + 'V';
+  }
+
+  document.getElementById('dHealthBadge').textContent = 'الحالة: ' + d.health_str;
+  document.getElementById('dNetBadge').textContent = d.net_type === 'WIFI' ? '📶 Wi-Fi' : (d.net_type === 'MOBILE' ? '📡 داتا 4G' : 'بدون نت');
+  document.getElementById('dChargeMah').textContent = (d.charge_mah || '--') + ' mAh';
+
+  document.getElementById('dWatts').textContent = (d.watts || 0).toFixed(1) + ' W';
+  document.getElementById('dMa').textContent = (d.current_ma > 0 ? '+' : '') + d.current_ma + ' mA • ' + (d.voltage_mv/1000).toFixed(2) + 'V';
+
+  const t = d.temp_c || 0;
+  const tEl = document.getElementById('dTemp');
+  tEl.textContent = t.toFixed(1) + ' °C';
+  tEl.style.color = t >= 40 ? '#EF4444' : (t >= 36 ? '#F59E0B' : '#34D399');
+  document.getElementById('dTempLbl').textContent = t >= 40 ? 'مرتفعة ⚠' : (t >= 36 ? 'دافئة' : 'ممتازة ❄');
+
+  document.getElementById('dSotRate').textContent = (k.sot_drain_rate || 0) + ' %/h';
+  document.getElementById('dSotTime').textContent = 'شاشة مفتوحة: ' + fmtMins(k.sot_min);
+
+  const offRate = k.off_drain_rate || 0;
+  const offEl = document.getElementById('dOffRate');
+  offEl.textContent = offRate + ' %/h';
+  offEl.style.color = offRate >= 2.5 ? '#EF4444' : '#34D399';
+  document.getElementById('dDeepSleep').textContent = 'نوم عميق: ' + (k.deep_sleep_pct || '--') + '%';
+
+  const warn = document.getElementById('standbyWarn');
+  if (offRate >= 2.5) {
+    warn.innerHTML = '⚠ <strong>استنزاف مرتفع في وضع الاستعداد (' + offRate + '%/ساعة)!</strong> قد يكون هناك تطبيق خلفية أو VPN يمنع الجهاز من الدخول في Deep Sleep.';
+    warn.classList.add('show');
+  } else {
+    warn.classList.remove('show');
+  }
+
+  document.getElementById('dWifi24').textContent = fmtBytes(d.wifi_24h_bytes);
+  document.getElementById('dMob24').textContent = fmtBytes(d.mobile_24h_bytes);
+}
+
+/* ===== TAB 2: HISTORY & STATS ===== */
+function setHistRange(r, btn) {
+  hRange = r;
+  document.querySelectorAll('#hRangeChips .chip').forEach(c => c.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('hCustomBox').classList.toggle('show', r === 'custom');
+  if (r !== 'custom') loadHistory();
+}
+function setHistMode(m, btn) {
+  hMode = m;
+  document.querySelectorAll('#hModeChips .chip').forEach(c => c.classList.remove('active'));
+  btn.classList.add('active');
+  loadHistory();
+}
+function setHistNet(n, btn) {
+  hNet = n;
+  document.querySelectorAll('#hNetChips .chip:not(#hAnomBtn)').forEach(c => c.classList.remove('active'));
+  btn.classList.add('active');
+  loadHistory();
+}
+function toggleHistAnom(btn) {
+  hAnom = !hAnom;
+  btn.classList.toggle('active', hAnom);
+  loadHistory();
+}
+
+function loadHistory() {
+  if (typeof AndroidBridge === 'undefined') return;
+  const [s, e] = rangeToMs(hRange, 'hFrom', 'hTo');
+  const d = JSON.parse(AndroidBridge.getHistoryData(s, e, hMode, hNet, hAnom));
+  if (d.error) return;
+  const k = d.kpis || {}, pk = d.prev_kpis || {};
+  document.getElementById('hDrainPct').textContent = (k.total_drain_pct || 0) + '%';
+  document.getElementById('hDrainMah').textContent = (k.total_mah || 0) + ' mAh';
+  document.getElementById('hSot').textContent = fmtMins(k.sot_min);
+  document.getElementById('hPeakT').textContent = (k.peak_temp || 0) + '°C';
+  document.getElementById('hDeep').textContent = 'نوم: ' + (k.deep_sleep_pct || 0) + '%';
+  document.getElementById('hSampleCnt').textContent = (k.sample_count || 0) + ' قراءة';
+
+  if (pk.total_drain_pct > 0 && k.total_drain_pct > 0) {
+    const diff = Math.round(k.total_drain_pct - pk.total_drain_pct);
+    document.getElementById('hCmpBadge').textContent = (diff > 0 ? '+' : '') + diff + '% عن السابق';
+  } else {
+    document.getElementById('hCmpBadge').textContent = 'جاري تجميع السجل';
+  }
+
+  renderHistChart(d.points || []);
+  renderDonut(k);
+  renderSessions(d.sessions || []);
+}
+
+function renderHistChart(pts) {
+  const wrap = document.getElementById('histChartWrap');
+  if (!pts.length) {
+    wrap.innerHTML = '<div class="empty-msg">سيظهر المنحنى تلقائياً مع تجميع قراءات البطارية خلال الفترة المحددة.</div>';
+    return;
+  }
+  const W = 340, H = 155, padL = 28, padR = 12, padT = 12, padB = 22;
+  const minTs = pts[0].ts, maxTs = Math.max(pts[pts.length-1].ts, minTs + 60000);
+  const xOf = ts => padL + ((ts - minTs) / (maxTs - minTs)) * (W - padL - padR);
+  const yLvl = v => padT + (1 - v / 100) * (H - padT - padB);
+  const yTmp = t => padT + (1 - Math.max(0, Math.min(1, (t - 20) / 35))) * (H - padT - padB);
+
+  let lvlPath = '', areaPath = '', tmpPath = '', dots = '';
+  pts.forEach((p, idx) => {
+    const x = xOf(p.ts).toFixed(1), y = yLvl(p.lvl).toFixed(1), yt = yTmp(p.temp).toFixed(1);
+    lvlPath += (idx === 0 ? 'M' : 'L') + x + ',' + y + ' ';
+    tmpPath += (idx === 0 ? 'M' : 'L') + x + ',' + yt + ' ';
+    if (idx === 0) areaPath = `M${x},${H-padB} L${x},${y} `;
+    else areaPath += `L${x},${y} `;
+    if (idx === pts.length - 1) areaPath += `L${x},${H-padB} Z`;
+    const col = p.chg ? '#10B981' : (p.anom ? '#EF4444' : '#38BDF8');
+    dots += `<circle cx="${x}" cy="${y}" r="4.2" fill="${col}" fill-opacity="0.85" onclick="showHistTip(${idx})"/>`;
+  });
+  window._histPts = pts;
+
+  wrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;">
+    <defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.02"/>
+    </linearGradient></defs>
+    <line x1="${padL}" y1="${yLvl(100)}" x2="${W-padR}" y2="${yLvl(100)}" stroke="rgba(148,163,184,0.12)" stroke-dasharray="3"/>
+    <line x1="${padL}" y1="${yLvl(50)}" x2="${W-padR}" y2="${yLvl(50)}" stroke="rgba(148,163,184,0.12)" stroke-dasharray="3"/>
+    <line x1="${padL}" y1="${yLvl(0)}" x2="${W-padR}" y2="${yLvl(0)}" stroke="rgba(148,163,184,0.18)"/>
+    <text x="2" y="${yLvl(100)+4}" fill="#94A3B8" font-size="9">100%</text>
+    <text x="6" y="${yLvl(50)+4}" fill="#94A3B8" font-size="9">50%</text>
+    <text x="10" y="${yLvl(0)+3}" fill="#94A3B8" font-size="9">0%</text>
+    <path d="${areaPath}" fill="url(#gArea)"/>
+    <path d="${lvlPath}" fill="none" stroke="#10B981" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="${tmpPath}" fill="none" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="4,3" opacity="0.85"/>
+    ${dots}
+    <text x="${padL}" y="${H-5}" fill="#94A3B8" font-size="9">${fmtTime(minTs)}</text>
+    <text x="${W-padR-28}" y="${H-5}" fill="#94A3B8" font-size="9">${fmtTime(maxTs)}</text>
+  </svg>`;
+}
+
+function showHistTip(idx) {
+  const p = (window._histPts || [])[idx];
+  if (!p) return;
+  document.getElementById('histChartTip').textContent =
+    `${fmtDateTime(p.ts)} • ${p.lvl}% • ${p.temp}°C • ${p.w}W • ${p.chg ? 'شحن' : (p.scr ? 'شاشة مفتوحة' : 'استعداد')} • ${p.net}`;
+}
+
+function renderDonut(k) {
+  const sOn = k.sot_drain_pct || 0, sOff = k.off_drain_pct || 0;
+  const tot = Math.max(0.1, sOn + sOff);
+  const pOn = (sOn / tot) * 100, pOff = (sOff / tot) * 100;
+  const c = 251.2;
+  document.getElementById('histDonutWrap').innerHTML = `
+    <svg viewBox="0 0 100 100" width="94" height="94" style="flex-shrink:0;">
+      <circle cx="50" cy="50" r="40" fill="none" stroke="#F59E0B" stroke-width="12"/>
+      <circle cx="50" cy="50" r="40" fill="none" stroke="#38BDF8" stroke-width="12"
+              stroke-dasharray="${(c*pOn/100).toFixed(1)} ${c}" transform="rotate(-90 50 50)"/>
+      <text x="50" y="54" text-anchor="middle" fill="#F1F5F9" font-size="13" font-weight="800">${Math.round(sOn+sOff)}%</text>
+    </svg>
+    <div style="flex:1;font-size:12px;">
+      <div style="margin-bottom:5px;"><span style="color:#38BDF8;font-weight:800;">●</span> شاشة مفتوحة: <strong>${sOn}%</strong> (${fmtMins(k.sot_min)})</div>
+      <div style="margin-bottom:5px;"><span style="color:#F59E0B;font-weight:800;">●</span> وضع الاستعداد: <strong>${sOff}%</strong> (${fmtMins(k.off_min)})</div>
+      <div style="color:var(--muted);font-size:11px;">Wi-Fi: ${k.wifi_drain_pct||0}% • داتا: ${k.mob_drain_pct||0}%</div>
+    </div>`;
+}
+
+function renderSessions(list) {
+  const el = document.getElementById('hSessionsList');
+  if (!list.length) { el.innerHTML = '<div class="empty-msg">لا توجد جلسات شحن مكتملة بعد (+10% على الأقل).</div>'; return; }
+  el.innerHTML = list.map(s => `
+    <div class="app-row">
+      <div class="app-icon" style="color:#34D399;">⚡</div>
+      <div class="app-info">
+        <div class="app-name">${s.start_lvl}% ➔ ${s.end_lvl}% (+${s.delta_mah} mAh)</div>
+        <div class="app-meta"><span>${fmtDateTime(s.start_ts)}</span><span>أقصى سرعة: ${s.peak_watts}W</span><span>حرارة: ${s.avg_temp}°C</span></div>
+      </div>
+      <div class="app-val">
+        <div class="app-val-main" style="color:#34D399;">${s.est_full_mah}</div>
+        <div class="app-val-sub">mAh مقدّرة</div>
+      </div>
+    </div>`).join('');
+}
+
+/* ===== TAB 3: NETWORK USAGE (WIFI + MOBILE DATA!) ===== */
+function setNetRange(r, btn) {
+  nRange = r;
+  document.querySelectorAll('#nRangeChips .chip').forEach(c => c.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('nCustomBox').classList.toggle('show', r === 'custom');
+  if (r !== 'custom') loadNetwork();
+}
+function setNetFilter(f, btn) {
+  nFilter = f;
+  document.querySelectorAll('#nFilterChips .chip:not(#nSysBtn)').forEach(c => c.classList.remove('active'));
+  btn.classList.add('active');
+  loadNetwork();
+}
+function toggleNetSys(btn) {
+  nSys = !nSys;
+  btn.classList.toggle('active', nSys);
+  loadNetwork();
+}
+
+function loadNetwork() {
+  if (typeof AndroidBridge === 'undefined') return;
+  document.getElementById('netAppsList').innerHTML = '<div class="empty-msg">جارٍ حساب الاستهلاك الدقيق من النظام...</div>';
+  setTimeout(() => {
+    const [s, e] = rangeToMs(nRange, 'nFrom', 'nTo');
+    const d = JSON.parse(AndroidBridge.getNetworkUsageData(s, e, nFilter, nSys, nFilter));
+    if (d.permission_missing) {
+      document.getElementById('netAppsList').innerHTML =
+        '<div class="empty-msg">يرجى تفعيل صلاحية Usage Access أولاً.<br><button class="btn-primary" style="margin-top:8px;max-width:200px;" onclick="AndroidBridge.openUsageAccessSettings()">تفعيل الصلاحية</button></div>';
+      return;
+    }
+    nCacheData = d;
+    document.getElementById('nWifiTot').textContent = fmtBytes(d.wifi_total);
+    document.getElementById('nWifiSplit').textContent = '↓ ' + fmtBytes(d.wifi_rx) + '  •  ↑ ' + fmtBytes(d.wifi_tx);
+    document.getElementById('nMobTot').textContent = fmtBytes(d.mob_total);
+    document.getElementById('nMobSplit').textContent = '↓ ' + fmtBytes(d.mob_rx) + '  •  ↑ ' + fmtBytes(d.mob_tx);
+    document.getElementById('nGrandTot').textContent = 'الإجمالي: ' + fmtBytes(d.grand_total);
+    renderNetBars(d.buckets || []);
+    renderNetApps();
+  }, 30);
+}
+
+function renderNetBars(buckets) {
+  const el = document.getElementById('netBarChart');
+  if (!buckets.length) { el.innerHTML = ''; return; }
+  const maxV = Math.max(1, ...buckets.map(b => (b.wifi || 0) + (b.mobile || 0)));
+  el.innerHTML = `<div style="display:flex;align-items:flex-end;gap:6px;height:110px;padding-top:10px;">` +
+    buckets.map(b => {
+      const tot = (b.wifi || 0) + (b.mobile || 0);
+      const hW = Math.round(((b.wifi || 0) / maxV) * 82);
+      const hM = Math.round(((b.mobile || 0) / maxV) * 82);
+      return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;" onclick="toast('${b.label}: Wi-Fi ${fmtBytes(b.wifi)} | داتا ${fmtBytes(b.mobile)}')">
+        <div style="width:100%;max-width:28px;height:84px;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(148,163,184,0.08);border-radius:6px;overflow:hidden;">
+          <div style="height:${hM}px;background:#F59E0B;"></div>
+          <div style="height:${hW}px;background:#38BDF8;"></div>
+        </div>
+        <div style="font-size:9.5px;color:var(--muted);direction:ltr;">${b.label}</div>
+      </div>`;
+    }).join('') + `</div>`;
+}
+
+function renderNetApps() {
+  if (!nCacheData) return;
+  const q = (document.getElementById('nSearch').value || '').trim().toLowerCase();
+  const apps = (nCacheData.apps || []).filter(a => !q || a.name.toLowerCase().includes(q) || a.pkg.toLowerCase().includes(q));
+  document.getElementById('nAppCnt').textContent = apps.length + ' تطبيق';
+  const el = document.getElementById('netAppsList');
+  if (!apps.length) { el.innerHTML = '<div class="empty-msg">لا يوجد استهلاك مسجّل في هذه الفترة.</div>'; return; }
+  const topVal = Math.max(1, apps[0].sort_val || apps[0].total);
+  el.innerHTML = apps.map(a => {
+    const wPct = Math.min(100, (a.wifi_total / topVal) * 100);
+    const mPct = Math.min(100 - wPct, (a.mob_total / topVal) * 100);
+    const ico = a.icon ? `<img class="app-icon" src="${a.icon}">` : `<div class="app-icon">${(a.name||'?')[0]}</div>`;
+    const mainBytes = nFilter === 'WIFI' ? a.wifi_total : (nFilter === 'MOBILE' ? a.mob_total : a.total);
+    return `<div class="app-row">
+      ${ico}
+      <div class="app-info">
+        <div class="app-name">${a.name}</div>
+        <div class="app-meta">
+          <span style="color:#7DD3FC;">Wi-Fi: ${fmtBytes(a.wifi_total)}</span>
+          <span style="color:#FCD34D;">داتا: ${fmtBytes(a.mob_total)}</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill-blue" style="width:${wPct.toFixed(1)}%"></div>
+          <div class="bar-fill-amber" style="width:${mPct.toFixed(1)}%"></div>
+        </div>
+      </div>
+      <div class="app-val">
+        <div class="app-val-main">${fmtBytes(mainBytes)}</div>
+        <div class="app-val-sub">↓${fmtBytes(a.wifi_rx+a.mob_rx)}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* ===== TAB 4: APPS & BATTERY DRAIN ===== */
+function setAppRange(r, btn) {
+  aRange = r;
+  document.querySelectorAll('#aRangeChips .chip').forEach(c => c.classList.remove('active'));
+  btn.classList.add('active');
+  loadApps();
+}
+function setAppSort(s, btn) {
+  aSort = s;
+  document.getElementById('aSortDrain').classList.toggle('active', s === 'DRAIN');
+  document.getElementById('aSortRecent').classList.toggle('active', s === 'RECENT');
+  loadApps();
+}
+function toggleAppSys(btn) {
+  aSys = !aSys;
+  btn.classList.toggle('active', aSys);
+  loadApps();
+}
+
+function loadApps() {
+  if (typeof AndroidBridge === 'undefined') return;
+  document.getElementById('appsList').innerHTML = '<div class="empty-msg">جارٍ تحميل استهلاك التطبيقات...</div>';
+  setTimeout(() => {
+    const [s, e] = rangeToMs(aRange);
+    const d = JSON.parse(AndroidBridge.getAppUsageData(s, e, aSys, aSort));
+    if (d.permission_missing) {
+      document.getElementById('appsList').innerHTML = '<div class="empty-msg">فعّل صلاحية Usage Access لعرض استهلاك التطبيقات.</div>';
+      return;
+    }
+    aCacheData = d;
+    document.getElementById('aTotFg').textContent = fmtMins(d.total_fg_min);
+    document.getElementById('aTotMah').textContent = (d.total_est_mah || 0) + ' mAh';
+    renderAppList();
+  }, 30);
+}
+
+function renderAppList() {
+  if (!aCacheData) return;
+  const q = (document.getElementById('aSearch').value || '').trim().toLowerCase();
+  const apps = (aCacheData.apps || []).filter(a => !q || a.name.toLowerCase().includes(q) || a.pkg.toLowerCase().includes(q));
+  document.getElementById('aCnt').textContent = apps.length + ' تطبيق';
+  const el = document.getElementById('appsList');
+  if (!apps.length) { el.innerHTML = '<div class="empty-msg">لا توجد بيانات استخدام في هذه الفترة.</div>'; return; }
+  const maxMs = Math.max(1, apps[0].fg_ms);
+  el.innerHTML = apps.map(a => {
+    const w = Math.min(100, (a.fg_ms / maxMs) * 100);
+    const ico = a.icon ? `<img class="app-icon" src="${a.icon}">` : `<div class="app-icon">${(a.name||'?')[0]}</div>`;
+    return `<div class="app-row">
+      ${ico}
+      <div class="app-info">
+        <div class="app-name">${a.name}</div>
+        <div class="app-meta"><span>الشاشة: ${fmtMins(a.fg_ms/60000)}</span><span>النسبة: ${a.share_pct}%</span></div>
+        <div class="bar-track"><div class="bar-fill-green" style="width:${w.toFixed(1)}%"></div></div>
+      </div>
+      <div class="app-val">
+        <div class="app-val-main" style="color:#34D399;">~${a.est_mah} mAh</div>
+        <div class="app-val-sub">${a.share_pct}%</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* ===== TAB 5: HEALTH & SETTINGS ===== */
+function loadHealth() {
+  if (typeof AndroidBridge === 'undefined') return;
+  const h = JSON.parse(AndroidBridge.getHealthAndSettings());
+  if (h.error) return;
+  document.getElementById('hlthDesignMah').textContent = h.design_mah + ' mAh';
+  document.getElementById('hlthEstMah').textContent = h.est_cap_mah > 0 ? (h.est_cap_mah + ' mAh') : 'بانتظار شحنة (+15%)';
+  document.getElementById('hlthBadge').textContent = h.health_pct > 0 ? (h.health_pct + '%') : 'قيد القياس';
+  document.getElementById('hlthSessions').textContent = 'بناءً على ' + h.sessions_count + ' جلسة شحن';
+  document.getElementById('hlthCycles').textContent = h.kernel_cycles ? ('دورات الشحن: ' + h.kernel_cycles) : 'دورات الشحن: محمية بالنظام';
+
+  document.getElementById('sChgAlert').checked = !!h.alert_charge_limit;
+  document.getElementById('sChgPct').value = h.charge_limit_pct || 80;
+  document.getElementById('sTempAlert').checked = !!h.alert_high_temp;
+  document.getElementById('sMaxTemp').value = h.max_temp_c || 42;
+  document.getElementById('sDesign').value = h.design_mah || 5000;
+}
+
+function saveCfg() {
+  const payload = {
+    alert_charge_limit: document.getElementById('sChgAlert').checked,
+    charge_limit_pct: parseInt(document.getElementById('sChgPct').value || '80', 10),
+    alert_high_temp: document.getElementById('sTempAlert').checked,
+    max_temp_c: parseInt(document.getElementById('sMaxTemp').value || '42', 10),
+    design_mah: parseInt(document.getElementById('sDesign').value || '5000', 10)
+  };
+  const r = JSON.parse(AndroidBridge.saveSettings(JSON.stringify(payload)));
+  if (r.ok) { toast('تم حفظ الإعدادات ✓'); loadHealth(); }
+}
+
+function doExport() {
+  const r = JSON.parse(AndroidBridge.exportReport());
+  if (r.ok) toast('تم حفظ التقرير في Downloads ✓');
+  else toast('تعذر التصدير: ' + (r.error || ''));
+}
+
+// Init default custom date pickers & start live dashboard refresh
+window.addEventListener('DOMContentLoaded', () => {
+  const now = Date.now();
+  document.getElementById('hFrom').value = toInputLocal(now - 86400000);
+  document.getElementById('hTo').value = toInputLocal(now);
+  document.getElementById('nFrom').value = toInputLocal(now - 86400000);
+  document.getElementById('nTo').value = toInputLocal(now);
+  loadDashboard();
+  setInterval(() => { if (currentTab === 'dash') loadDashboard(); }, 4000);
+});
+</script>
+</body>
+</html>
