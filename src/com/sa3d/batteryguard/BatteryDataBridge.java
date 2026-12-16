@@ -1169,6 +1169,28 @@ public class BatteryDataBridge {
         } catch (Exception ignored) {}
     }
 
+    @JavascriptInterface
+    public void openDialer(String phone) {
+        if (phone == null || phone.trim().isEmpty()) return;
+        try {
+            Intent i = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + phone.trim()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Exception ignored) {}
+    }
+
+    @JavascriptInterface
+    public void openExternalUrl(String url) {
+        if (url == null) return;
+        String u = url.trim();
+        if (!u.startsWith("https://") && !u.startsWith("http://")) return;
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Exception ignored) {}
+    }
+
     private String writeToDownloads(String filename, String mime, byte[] data) throws Exception {
         if (Build.VERSION.SDK_INT >= 29) {
             ContentValues cv = new ContentValues();

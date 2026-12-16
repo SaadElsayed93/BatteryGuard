@@ -80,6 +80,15 @@ python build.py --install  # Builds, installs via ADB, grants permissions & laun
 
 ---
 
+## 👨‍💻 Developer / المطوّر
+
+**Developed & Built by Eng. Saad Elsayed Saad — تم التطوير والتنفيذ بواسطة مهندس / سعد السيد سعد**
+
+- 📞 **Phone / WhatsApp:** `01205019507`
+- 🔵 **Facebook:** https://www.facebook.com/saadelsayedi
+
+---
+
 ## 📄 License
 
 Distributed under the **MIT License**. See [LICENSE](LICENSE) for details.
