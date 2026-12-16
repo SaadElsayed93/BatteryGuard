@@ -3,8 +3,12 @@ package com.sa3d.batteryguard;
 import android.app.AppOpsManager;
 import android.app.usage.NetworkStats;
 import android.app.usage.NetworkStatsManager;
+import android.app.usage.UsageEvents;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
+import android.content.ComponentName;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -18,15 +22,19 @@ import android.graphics.Canvas;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.ConnectivityManager;
+import android.net.TrafficStats;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Environment;
 import android.os.PowerManager;
 import android.os.Process;
+import android.os.SystemClock;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -36,6 +44,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.FileReader;
+import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -45,19 +54,54 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class BatteryDataBridge {
     private final Context ctx;
+    private final WebView webView;
     private final BatteryDbHelper db;
-    private final Map<String, String> iconCache = new HashMap<>();
-    private final Map<Integer, String> uidPkgCache = new HashMap<>();
-    private final Map<String, String> labelCache = new HashMap<>();
-    private final Map<String, Boolean> sysCache = new HashMap<>();
-    private boolean pkgMapBuilt = false;
+    private final ExecutorService executor = Executors.newFixedThreadPool(2);
 
-    public BatteryDataBridge(Context ctx) {
+    private final Map<String, String> iconCache = new ConcurrentHashMap<>();
+    private final Map<Integer, String> uidPkgCache = new ConcurrentHashMap<>();
+    private final Map<String, String> labelCache = new ConcurrentHashMap<>();
+    private final Map<String, Boolean> sysCache = new ConcurrentHashMap<>();
+    private volatile boolean pkgMapBuilt = false;
+
+    // Lightweight caches for dashboard polling (eliminates heavy SQLite/IPC every 4s)
+    private volatile long lastSlowCacheTs = 0;
+    private volatile JSONObject cachedSinceKpis = null;
+    private volatile long cachedUnplugTs = 0;
+    private volatile long cachedWifi24 = 0;
+    private volatile long cachedMob24 = 0;
+
+    // TrafficStats delta for live RX/TX speed (bytes/sec)
+    private long lastTrafficTs = 0;
+    private long lastTrafficRx = -1;
+    private long lastTrafficTx = -1;
+
+    public BatteryDataBridge(Context ctx, WebView webView) {
         this.ctx = ctx.getApplicationContext();
+        this.webView = webView;
         this.db = new BatteryDbHelper(this.ctx);
+        // Warm up package metadata off main thread
+        executor.execute(this::ensurePkgMap);
+    }
+
+    public void shutdown() {
+        try { executor.shutdownNow(); } catch (Exception ignored) {}
+    }
+
+    private void deliverAsync(final int reqId, final String payload) {
+        if (webView == null) return;
+        final String quoted = JSONObject.quote(payload == null ? "{}" : payload);
+        webView.post(() -> {
+            try {
+                webView.evaluateJavascript("window.__onAsyncResult && window.__onAsyncResult(" + reqId + "," + quoted + ");", null);
+            } catch (Exception ignored) {}
+        });
     }
 
     private synchronized void ensurePkgMap() {
@@ -71,7 +115,6 @@ public class BatteryDataBridge {
                 sysCache.put(ai.packageName, isSys);
                 CharSequence lbl = pm.getApplicationLabel(ai);
                 labelCache.put(ai.packageName, lbl != null ? lbl.toString() : ai.packageName);
-                // Prefer user-facing app for shared UIDs
                 if (!uidPkgCache.containsKey(ai.uid) || !isSys) {
                     uidPkgCache.put(ai.uid, ai.packageName);
                 }
@@ -80,24 +123,29 @@ public class BatteryDataBridge {
         } catch (Exception ignored) {}
     }
 
+    @SuppressWarnings("deprecation")
     private String getAppIconBase64(String pkg) {
         if (pkg == null || pkg.startsWith("uid_")) return "";
-        if (iconCache.containsKey(pkg)) return iconCache.get(pkg);
+        String cached = iconCache.get(pkg);
+        if (cached != null) return cached;
         try {
             PackageManager pm = ctx.getPackageManager();
             Drawable d = pm.getApplicationIcon(pkg);
             Bitmap bmp;
             if (d instanceof BitmapDrawable && ((BitmapDrawable) d).getBitmap() != null) {
-                bmp = Bitmap.createScaledBitmap(((BitmapDrawable) d).getBitmap(), 56, 56, true);
+                bmp = Bitmap.createScaledBitmap(((BitmapDrawable) d).getBitmap(), 48, 48, true);
             } else {
-                bmp = Bitmap.createBitmap(56, 56, Bitmap.Config.ARGB_8888);
+                bmp = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888);
                 Canvas canvas = new Canvas(bmp);
-                d.setBounds(0, 0, 56, 56);
+                d.setBounds(0, 0, 48, 48);
                 d.draw(canvas);
             }
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            bmp.compress(Bitmap.CompressFormat.PNG, 80, baos);
-            String b64 = "data:image/png;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+            Bitmap.CompressFormat fmt = (Build.VERSION.SDK_INT >= 30)
+                    ? Bitmap.CompressFormat.WEBP_LOSSY
+                    : Bitmap.CompressFormat.WEBP;
+            bmp.compress(fmt, 75, baos);
+            String b64 = "data:image/webp;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
             iconCache.put(pkg, b64);
             return b64;
         } catch (Exception e) {
@@ -117,6 +165,15 @@ public class BatteryDataBridge {
         }
     }
 
+    private boolean isBatteryOptIgnored() {
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private String readSysFile(String path) {
         try (BufferedReader br = new BufferedReader(new FileReader(path))) {
             return br.readLine();
@@ -124,7 +181,12 @@ public class BatteryDataBridge {
     }
 
     @JavascriptInterface
-    public String getLiveTelemetry() {
+    public void invalidateCache() {
+        lastSlowCacheTs = 0;
+    }
+
+    @JavascriptInterface
+    public String getLiveTelemetry(boolean forceSlowRefresh) {
         try {
             JSONObject o = new JSONObject();
             Intent intent = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -151,37 +213,83 @@ public class BatteryDataBridge {
             else if (plugged == BatteryManager.BATTERY_PLUGGED_USB) chargeType = "USB";
             else if (plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS) chargeType = "WIRELESS";
 
+            String chargeSpeed = "NONE";
+            if (charging) {
+                if (watts >= 15.0) chargeSpeed = "FAST";
+                else if (watts >= 7.5) chargeSpeed = "NORMAL";
+                else chargeSpeed = "SLOW";
+            }
+
             String healthStr = "Good";
             if (health == BatteryManager.BATTERY_HEALTH_OVERHEAT) healthStr = "Overheat";
             else if (health == BatteryManager.BATTERY_HEALTH_DEAD) healthStr = "Dead";
             else if (health == BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE) healthStr = "Over Voltage";
             else if (health == BatteryManager.BATTERY_HEALTH_COLD) healthStr = "Cold";
 
-            // Also log a fresh sample if none logged in last 60s
+            // Live real-time network speed via TrafficStats
             long now = System.currentTimeMillis();
+            long rxNow = TrafficStats.getTotalRxBytes();
+            long txNow = TrafficStats.getTotalTxBytes();
+            long rxBps = 0, txBps = 0;
+            if (rxNow != TrafficStats.UNSUPPORTED && txNow != TrafficStats.UNSUPPORTED) {
+                if (lastTrafficTs > 0 && now > lastTrafficTs) {
+                    long dtMs = now - lastTrafficTs;
+                    if (dtMs >= 500 && dtMs <= 30_000) {
+                        rxBps = Math.max(0, ((rxNow - lastTrafficRx) * 1000L) / dtMs);
+                        txBps = Math.max(0, ((txNow - lastTrafficTx) * 1000L) / dtMs);
+                    }
+                }
+                lastTrafficTs = now;
+                lastTrafficRx = rxNow;
+                lastTrafficTx = txNow;
+            }
+
+            // Real kernel Deep Sleep % since boot (elapsedRealtime vs uptimeMillis)
+            long elBoot = SystemClock.elapsedRealtime();
+            long upBoot = SystemClock.uptimeMillis();
+            long deepBootMs = Math.max(0, elBoot - upBoot);
+            double bootDeepPct = (elBoot > 60_000L) ? (deepBootMs * 100.0 / elBoot) : 0;
+
             SharedPreferences sp = ctx.getSharedPreferences("bg_prefs", Context.MODE_PRIVATE);
             long lastLiveLog = sp.getLong("last_live_log", 0);
             if (now - lastLiveLog > 60_000L) {
-                db.insertSample(now, lvl, charging ? 1 : 0, voltMv, tempC10, currMa, chargeUah, screenOn ? 1 : 0, netType);
+                final int fLvl = lvl, fVolt = voltMv, fTemp = tempC10, fCurr = currMa;
+                final boolean fChg = charging, fScr = screenOn;
+                final long fUah = chargeUah;
+                final String fNet = netType;
                 sp.edit().putLong("last_live_log", now).apply();
+                executor.execute(() -> db.insertSample(now, fLvl, fChg ? 1 : 0, fVolt, fTemp, fCurr, fUah,
+                        fScr ? 1 : 0, fNet, upBoot, elBoot));
             }
 
-            // Compute since-last-unplug stats from DB
-            long unplugTs = db.getLastUnplugTs();
-            JSONObject sinceStats = computeStatsForRange(unplugTs, now, "ALL", "ALL", false);
+            // Refresh slow SQLite + 24h Network cache at most once every 45s (or on forced refresh)
+            if (forceSlowRefresh || cachedSinceKpis == null || (now - lastSlowCacheTs) > 45_000L) {
+                lastSlowCacheTs = now;
+                cachedUnplugTs = db.getLastUnplugTs();
+                JSONObject sinceStats = computeStatsForRange(cachedUnplugTs, now, "ALL", "ALL", false);
+                cachedSinceKpis = sinceStats.optJSONObject("kpis");
+                if (hasUsagePermission()) {
+                    long[] totals = queryTotalNetworkBytes(now - 86400_000L, now);
+                    cachedWifi24 = totals[0];
+                    cachedMob24 = totals[1];
+                }
+            }
 
-            // Quick today network summary (last 24h)
-            long wifi24 = 0, mob24 = 0;
-            if (hasUsagePermission()) {
-                long[] totals = queryTotalNetworkBytes(now - 86400_000L, now);
-                wifi24 = totals[0];
-                mob24 = totals[1];
+            // Active charge session info (when plugged in)
+            SharedPreferences cs = ctx.getSharedPreferences("bg_session", Context.MODE_PRIVATE);
+            if (charging && cs.getBoolean("active", false)) {
+                JSONObject activeCs = new JSONObject();
+                activeCs.put("start_lvl", cs.getInt("start_lvl", lvl));
+                activeCs.put("start_ts", cs.getLong("start_ts", now));
+                activeCs.put("peak_watts", Math.round(cs.getFloat("peak_w", (float) watts) * 10.0) / 10.0);
+                o.put("active_session", activeCs);
             }
 
             o.put("level", lvl);
             o.put("charging", charging);
             o.put("full", status == BatteryManager.BATTERY_STATUS_FULL);
             o.put("charge_type", chargeType);
+            o.put("charge_speed", chargeSpeed);
             o.put("voltage_mv", voltMv);
             o.put("temp_c", Math.round(tempC10) / 10.0);
             o.put("current_ma", currMa);
@@ -191,17 +299,47 @@ public class BatteryDataBridge {
             o.put("tech", tech != null ? tech : "Li-poly");
             o.put("screen_on", screenOn);
             o.put("net_type", netType);
+            o.put("rx_bps", rxBps);
+            o.put("tx_bps", txBps);
+            o.put("boot_deep_pct", Math.round(bootDeepPct));
+            o.put("boot_uptime_min", Math.round(elBoot / 60_000.0));
             o.put("usage_granted", hasUsagePermission());
             o.put("design_mah", sp.getInt("design_mah", 5000));
-            o.put("unplug_ts", unplugTs);
-            o.put("since_kpis", sinceStats.optJSONObject("kpis"));
-            o.put("wifi_24h_bytes", wifi24);
-            o.put("mobile_24h_bytes", mob24);
+            o.put("lang", sp.getString("lang", "ar"));
+            o.put("unplug_ts", cachedUnplugTs);
+            o.put("since_kpis", cachedSinceKpis != null ? cachedSinceKpis : new JSONObject());
+            o.put("wifi_24h_bytes", cachedWifi24);
+            o.put("mobile_24h_bytes", cachedMob24);
             o.put("model", Build.MODEL);
+            o.put("app_version", "1.1");
             return o.toString();
         } catch (Exception e) {
-            return "{\"error\":\"" + e.getMessage() + "\"}";
+            return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
         }
+    }
+
+    // Async entrypoints so heavy queries NEVER block the WebView UI thread!
+    @JavascriptInterface
+    public void getHistoryAsync(final int reqId, final long startMs, final long endMs,
+                                final String modeFilter, final String netFilter, final boolean anomalyOnly) {
+        executor.execute(() -> deliverAsync(reqId, getHistoryData(startMs, endMs, modeFilter, netFilter, anomalyOnly)));
+    }
+
+    @JavascriptInterface
+    public void getNetworkUsageAsync(final int reqId, final long startMs, final long endMs,
+                                     final String netFilter, final boolean includeSystem, final String sortBy) {
+        executor.execute(() -> deliverAsync(reqId, getNetworkUsageData(startMs, endMs, netFilter, includeSystem, sortBy)));
+    }
+
+    @JavascriptInterface
+    public void getAppUsageAsync(final int reqId, final long startMs, final long endMs,
+                                 final boolean includeSystem, final String sortBy) {
+        executor.execute(() -> deliverAsync(reqId, getAppUsageData(startMs, endMs, includeSystem, sortBy)));
+    }
+
+    @JavascriptInterface
+    public void getAppDetailsAsync(final int reqId, final String pkg, final int uid, final long startMs, final long endMs) {
+        executor.execute(() -> deliverAsync(reqId, getAppDetailsData(pkg, uid, startMs, endMs)));
     }
 
     private long[] queryTotalNetworkBytes(long startMs, long endMs) {
@@ -227,15 +365,13 @@ public class BatteryDataBridge {
             if (endMs <= 0) endMs = System.currentTimeMillis();
             JSONObject res = computeStatsForRange(startMs, endMs, modeFilter, netFilter, anomalyOnly);
 
-            // Comparison: previous equal window (e.g., Yesterday vs Today)
             long span = Math.max(3600_000L, endMs - startMs);
             JSONObject prev = computeStatsForRange(startMs - span, startMs, "ALL", "ALL", false);
             res.put("prev_kpis", prev.optJSONObject("kpis"));
 
-            // Also include recent charge sessions
             JSONArray sessions = new JSONArray();
             SQLiteDatabase rdb = db.getReadableDatabase();
-            Cursor sc = rdb.rawQuery("SELECT start_ts, end_ts, start_lvl, end_lvl, delta_mah, est_full_mah, peak_watts, avg_temp FROM charge_sessions ORDER BY end_ts DESC LIMIT 15", null);
+            Cursor sc = rdb.rawQuery("SELECT start_ts, end_ts, start_lvl, end_lvl, delta_mah, est_full_mah, peak_watts, avg_temp FROM charge_sessions ORDER BY end_ts DESC LIMIT 20", null);
             while (sc.moveToNext()) {
                 JSONObject s = new JSONObject();
                 s.put("start_ts", sc.getLong(0));
@@ -252,7 +388,7 @@ public class BatteryDataBridge {
             res.put("sessions", sessions);
             return res.toString();
         } catch (Exception e) {
-            return "{\"error\":\"" + e.getMessage() + "\"}";
+            return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
         }
     }
 
@@ -261,20 +397,18 @@ public class BatteryDataBridge {
         JSONArray points = new JSONArray();
         SQLiteDatabase rdb = db.getReadableDatabase();
         Cursor c = rdb.rawQuery(
-            "SELECT ts, level, charging, voltage_mv, temp_c10, current_ma, charge_uah, screen_on, net_type " +
+            "SELECT ts, level, charging, voltage_mv, temp_c10, current_ma, charge_uah, screen_on, net_type, uptime_ms, elapsed_ms " +
             "FROM samples WHERE ts >= ? AND ts <= ? ORDER BY ts ASC",
             new String[]{String.valueOf(startMs), String.valueOf(endMs)});
 
-        long prevTs = -1;
-        int prevLvl = -1;
-        int prevChg = -1;
-        int prevScr = -1;
+        long prevTs = -1, prevUp = 0, prevEl = 0;
+        int prevLvl = -1, prevChg = -1, prevScr = -1;
         double sotMs = 0, offMs = 0, chgMs = 0;
-        double sotDrainPct = 0, offDrainPct = 0;
-        double totalDrainPct = 0;
+        double sotDrainPct = 0, offDrainPct = 0, totalDrainPct = 0;
         double peakTemp = 0, tempSum = 0;
         int tempCnt = 0;
         double wifiDrainPct = 0, mobDrainPct = 0;
+        long kernelOffElMs = 0, kernelOffDeepMs = 0;
         int designMah = ctx.getSharedPreferences("bg_prefs", Context.MODE_PRIVATE).getInt("design_mah", 5000);
 
         List<JSONObject> rawPts = new ArrayList<>();
@@ -287,6 +421,8 @@ public class BatteryDataBridge {
             int curr = c.getInt(5);
             int scr = c.getInt(7);
             String net = c.getString(8);
+            long upMs = c.getLong(9);
+            long elMs = c.getLong(10);
             double watts = (volt / 1000.0) * (Math.abs(curr) / 1000.0);
 
             double segRatePerHr = 0;
@@ -305,15 +441,23 @@ public class BatteryDataBridge {
                         } else {
                             offMs += dt;
                             offDrainPct += dPct;
+                            // Real kernel deep-sleep tracking when clocks are valid & no reboot occurred
+                            if (prevEl > 0 && elMs > prevEl && upMs >= prevUp) {
+                                long dEl = elMs - prevEl;
+                                long dUp = upMs - prevUp;
+                                if (dEl > 0 && dEl < 4 * 3600_000L) {
+                                    kernelOffElMs += dEl;
+                                    kernelOffDeepMs += Math.max(0, dEl - dUp);
+                                }
+                            }
                         }
                         if ("WIFI".equals(net)) wifiDrainPct += dPct;
                         else if ("MOBILE".equals(net)) mobDrainPct += dPct;
                     }
                 }
             }
-            prevTs = ts; prevLvl = lvl; prevChg = chg; prevScr = scr;
+            prevTs = ts; prevLvl = lvl; prevChg = chg; prevScr = scr; prevUp = upMs; prevEl = elMs;
 
-            // Apply user filters
             boolean keep = true;
             if ("DISCHARGING".equals(modeFilter) && chg == 1) keep = false;
             else if ("CHARGING".equals(modeFilter) && chg == 0) keep = false;
@@ -353,8 +497,21 @@ public class BatteryDataBridge {
         double offHr = offMs / 3600_000.0;
         double sotRate = (sotHr > 0.05) ? (sotDrainPct / sotHr) : 0;
         double offRate = (offHr > 0.05) ? (offDrainPct / offHr) : 0;
-        // Estimate deep sleep health from standby drain (<=1%/hr ~ 90% deep sleep, >=4%/hr ~ 10%)
-        double deepSleepEst = (offHr > 0.05) ? Math.max(5.0, Math.min(98.0, 100.0 - offRate * 22.0)) : 0;
+
+        // Prefer REAL kernel deep sleep ratio when available; fallback to standby rate estimate
+        double deepSleepPct;
+        boolean deepSleepReal = false;
+        if (kernelOffElMs >= 120_000L) {
+            deepSleepPct = Math.max(0.0, Math.min(100.0, (kernelOffDeepMs * 100.0) / kernelOffElMs));
+            deepSleepReal = true;
+        } else if (offHr > 0.05) {
+            deepSleepPct = Math.max(5.0, Math.min(98.0, 100.0 - offRate * 22.0));
+        } else {
+            long elBoot = SystemClock.elapsedRealtime();
+            long upBoot = SystemClock.uptimeMillis();
+            deepSleepPct = (elBoot > 60_000L) ? Math.max(0, (elBoot - upBoot) * 100.0 / elBoot) : 0;
+            deepSleepReal = elBoot > 60_000L;
+        }
 
         JSONObject kpis = new JSONObject();
         kpis.put("sample_count", rawPts.size());
@@ -365,7 +522,8 @@ public class BatteryDataBridge {
         kpis.put("total_mah", Math.round((totalDrainPct / 100.0) * designMah));
         kpis.put("sot_drain_rate", Math.round(sotRate * 10.0) / 10.0);
         kpis.put("off_drain_rate", Math.round(offRate * 10.0) / 10.0);
-        kpis.put("deep_sleep_pct", Math.round(deepSleepEst));
+        kpis.put("deep_sleep_pct", Math.round(deepSleepPct));
+        kpis.put("deep_sleep_real", deepSleepReal);
         kpis.put("peak_temp", Math.round(peakTemp * 10.0) / 10.0);
         kpis.put("avg_temp", tempCnt > 0 ? Math.round((tempSum / tempCnt) * 10.0) / 10.0 : 0);
         kpis.put("sot_drain_pct", Math.round(sotDrainPct * 10.0) / 10.0);
@@ -391,12 +549,9 @@ public class BatteryDataBridge {
             if (startMs <= 0) startMs = endMs - 86400_000L;
 
             NetworkStatsManager nsm = (NetworkStatsManager) ctx.getSystemService(Context.NETWORK_STATS_SERVICE);
-
-            // Accumulate per-UID Wi-Fi & Mobile bytes (rx + tx separately!)
             Map<Integer, long[]> uidStats = new HashMap<>(); // [wifiRx, wifiTx, mobRx, mobTx]
             long totWifiRx = 0, totWifiTx = 0, totMobRx = 0, totMobTx = 0;
 
-            // 1. Query Wi-Fi summary per UID
             try {
                 NetworkStats ns = nsm.querySummary(ConnectivityManager.TYPE_WIFI, "", startMs, endMs);
                 NetworkStats.Bucket b = new NetworkStats.Bucket();
@@ -412,7 +567,6 @@ public class BatteryDataBridge {
                 ns.close();
             } catch (Exception ignored) {}
 
-            // 2. Query Mobile Data summary per UID
             try {
                 NetworkStats ns = nsm.querySummary(ConnectivityManager.TYPE_MOBILE, null, startMs, endMs);
                 NetworkStats.Bucket b = new NetworkStats.Bucket();
@@ -428,11 +582,12 @@ public class BatteryDataBridge {
                 ns.close();
             } catch (Exception ignored) {}
 
-            // 3. Build timeline buckets (8 to 12 bars across selected range!)
+            // Timeline buckets across selected range
             JSONArray chartBuckets = new JSONArray();
-            int numBuckets = (endMs - startMs) <= 6 * 3600_000L ? 6 : ((endMs - startMs) <= 48 * 3600_000L ? 8 : 7);
-            long stepMs = Math.max(60_000L, (endMs - startMs) / numBuckets);
-            SimpleDateFormat fmt = ((endMs - startMs) <= 48 * 3600_000L)
+            long span = endMs - startMs;
+            int numBuckets = span <= 6 * 3600_000L ? 6 : (span <= 48 * 3600_000L ? 8 : 7);
+            long stepMs = Math.max(60_000L, span / numBuckets);
+            SimpleDateFormat fmt = (span <= 48 * 3600_000L)
                 ? new SimpleDateFormat("HH:mm", Locale.US)
                 : new SimpleDateFormat("MM/dd", Locale.US);
 
@@ -447,7 +602,6 @@ public class BatteryDataBridge {
                 chartBuckets.put(bo);
             }
 
-            // 4. Build sorted per-app list
             List<JSONObject> appList = new ArrayList<>();
             for (Map.Entry<Integer, long[]> e : uidStats.entrySet()) {
                 int uid = e.getKey();
@@ -455,16 +609,16 @@ public class BatteryDataBridge {
                 long wTot = a[0] + a[1];
                 long mTot = a[2] + a[3];
                 long displayTot = "WIFI".equals(netFilter) ? wTot : ("MOBILE".equals(netFilter) ? mTot : (wTot + mTot));
-                if (displayTot < 10_240) continue; // ignore < 10 KB noise
+                if (displayTot < 4_096) continue; // ignore < 4 KB noise
 
                 String pkg, name;
                 boolean isSys;
                 if (uid == NetworkStats.Bucket.UID_REMOVED) {
-                    pkg = "uid_removed"; name = "تطبيقات محذوفة (Removed Apps)"; isSys = false;
+                    pkg = "uid_removed"; name = "Removed Apps / تطبيقات محذوفة"; isSys = false;
                 } else if (uid == NetworkStats.Bucket.UID_TETHERING) {
-                    pkg = "uid_tethering"; name = "نقطة الاتصال (Hotspot / Tethering)"; isSys = false;
+                    pkg = "uid_tethering"; name = "Hotspot / نقطة الاتصال"; isSys = false;
                 } else if (uid == 0 || uid == 1000) {
-                    pkg = "uid_system"; name = "نظام أندرويد (Android OS)"; isSys = true;
+                    pkg = "uid_system"; name = "Android OS / نظام أندرويد"; isSys = true;
                 } else {
                     pkg = uidPkgCache.get(uid);
                     if (pkg == null) {
@@ -492,16 +646,13 @@ public class BatteryDataBridge {
                 appList.add(ao);
             }
 
-            Collections.sort(appList, new Comparator<JSONObject>() {
-                @Override
-                public int compare(JSONObject x, JSONObject y) {
-                    String key = "WIFI".equals(sortBy) ? "wifi_total" : ("MOBILE".equals(sortBy) ? "mob_total" : "sort_val");
-                    return Long.compare(y.optLong(key), x.optLong(key));
-                }
+            Collections.sort(appList, (x, y) -> {
+                String key = "WIFI".equals(sortBy) ? "wifi_total" : ("MOBILE".equals(sortBy) ? "mob_total" : "sort_val");
+                return Long.compare(y.optLong(key), x.optLong(key));
             });
 
             JSONArray appsArr = new JSONArray();
-            int limit = Math.min(appList.size(), 45);
+            int limit = Math.min(appList.size(), 50);
             for (int i = 0; i < limit; i++) {
                 JSONObject ao = appList.get(i);
                 ao.put("icon", getAppIconBase64(ao.optString("pkg")));
@@ -522,8 +673,49 @@ public class BatteryDataBridge {
             out.put("apps", appsArr);
             return out.toString();
         } catch (Exception e) {
-            return "{\"error\":\"" + e.getMessage() + "\"}";
+            return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
         }
+    }
+
+    // Exact foreground durations via UsageEvents for short windows (<= 26h)
+    private Map<String, long[]> queryExactUsageEvents(UsageStatsManager usm, long startMs, long endMs) {
+        Map<String, long[]> res = new HashMap<>(); // [fgMs, lastUsedTs]
+        Map<String, Long> openStart = new HashMap<>();
+        try {
+            UsageEvents events = usm.queryEvents(startMs, endMs);
+            UsageEvents.Event ev = new UsageEvents.Event();
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev);
+                String pkg = ev.getPackageName();
+                if (pkg == null) continue;
+                int type = ev.getEventType();
+                long ts = ev.getTimeStamp();
+                if (type == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                    openStart.put(pkg, ts);
+                    long[] st = res.get(pkg);
+                    if (st == null) { st = new long[2]; res.put(pkg, st); }
+                    if (ts > st[1]) st[1] = ts;
+                } else if (type == UsageEvents.Event.MOVE_TO_BACKGROUND) {
+                    Long sTs = openStart.remove(pkg);
+                    if (sTs != null && ts > sTs) {
+                        long dur = Math.min(ts - sTs, 6 * 3600_000L);
+                        long[] st = res.get(pkg);
+                        if (st == null) { st = new long[2]; res.put(pkg, st); }
+                        st[0] += dur;
+                        if (ts > st[1]) st[1] = ts;
+                    }
+                }
+            }
+            // Close any currently foreground app up to endMs
+            for (Map.Entry<String, Long> e : openStart.entrySet()) {
+                long sTs = e.getValue();
+                if (endMs > sTs && (endMs - sTs) < 4 * 3600_000L) {
+                    long[] st = res.get(e.getKey());
+                    if (st != null) st[0] += (endMs - sTs);
+                }
+            }
+        } catch (Exception ignored) {}
+        return res;
     }
 
     @JavascriptInterface
@@ -539,32 +731,46 @@ public class BatteryDataBridge {
             if (startMs <= 0) startMs = endMs - 86400_000L;
 
             UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
-            Map<String, UsageStats> map = usm.queryAndAggregateUsageStats(startMs, endMs);
+            Map<String, long[]> fgMap = new HashMap<>(); // [fgMs, lastUsedTs]
 
-            // Correlate total screen-on battery consumption in this period
+            // Use exact UsageEvents for short windows (<= 26h); fall back to aggregate for multi-day
+            if ((endMs - startMs) <= 26 * 3600_000L) {
+                fgMap = queryExactUsageEvents(usm, startMs, endMs);
+            }
+            if (fgMap.isEmpty()) {
+                Map<String, UsageStats> map = usm.queryAndAggregateUsageStats(startMs, endMs);
+                for (Map.Entry<String, UsageStats> e : map.entrySet()) {
+                    fgMap.put(e.getKey(), new long[]{e.getValue().getTotalTimeInForeground(), e.getValue().getLastTimeUsed()});
+                }
+            }
+
             JSONObject rangeStats = computeStatsForRange(startMs, endMs, "ALL", "ALL", false);
             JSONObject kpis = rangeStats.optJSONObject("kpis");
             double rangeMah = kpis != null ? kpis.optDouble("total_mah", 0) : 0;
 
             long totalFgMs = 0;
             List<JSONObject> rows = new ArrayList<>();
-            for (Map.Entry<String, UsageStats> e : map.entrySet()) {
+            PackageManager pm = ctx.getPackageManager();
+            for (Map.Entry<String, long[]> e : fgMap.entrySet()) {
                 String pkg = e.getKey();
-                long fg = e.getValue().getTotalTimeInForeground();
-                if (fg < 30_000L) continue; // skip < 30s
+                long fg = e.getValue()[0];
+                long lastUsed = e.getValue()[1];
+                if (fg < 15_000L) continue; // skip < 15s
                 boolean isSys = Boolean.TRUE.equals(sysCache.get(pkg));
                 if (!includeSystem && isSys) continue;
                 totalFgMs += fg;
+                int uid = -1;
+                try { uid = pm.getApplicationInfo(pkg, 0).uid; } catch (Exception ignored) {}
                 JSONObject r = new JSONObject();
                 r.put("pkg", pkg);
+                r.put("uid", uid);
                 r.put("name", labelCache.containsKey(pkg) ? labelCache.get(pkg) : pkg);
                 r.put("is_sys", isSys);
                 r.put("fg_ms", fg);
-                r.put("last_used", e.getValue().getLastTimeUsed());
+                r.put("last_used", lastUsed);
                 rows.add(r);
             }
 
-            // Estimate mAh share (use recorded mAh if available, else realistic 450 mA average active draw)
             double estTotalMah = (rangeMah > 50) ? rangeMah : ((totalFgMs / 3600_000.0) * 450.0);
             for (JSONObject r : rows) {
                 long fg = r.optLong("fg_ms");
@@ -574,16 +780,13 @@ public class BatteryDataBridge {
                 r.put("est_mah", Math.round(mah));
             }
 
-            Collections.sort(rows, new Comparator<JSONObject>() {
-                @Override
-                public int compare(JSONObject a, JSONObject b) {
-                    if ("RECENT".equals(sortBy)) return Long.compare(b.optLong("last_used"), a.optLong("last_used"));
-                    return Long.compare(b.optLong("fg_ms"), a.optLong("fg_ms"));
-                }
+            Collections.sort(rows, (a, b) -> {
+                if ("RECENT".equals(sortBy)) return Long.compare(b.optLong("last_used"), a.optLong("last_used"));
+                return Long.compare(b.optLong("fg_ms"), a.optLong("fg_ms"));
             });
 
             JSONArray arr = new JSONArray();
-            int lim = Math.min(rows.size(), 40);
+            int lim = Math.min(rows.size(), 45);
             for (int i = 0; i < lim; i++) {
                 JSONObject r = rows.get(i);
                 r.put("icon", getAppIconBase64(r.optString("pkg")));
@@ -591,12 +794,71 @@ public class BatteryDataBridge {
             }
 
             out.put("permission_missing", false);
+            out.put("exact_events", (endMs - startMs) <= 26 * 3600_000L);
             out.put("total_fg_min", Math.round(totalFgMs / 60_000.0));
             out.put("total_est_mah", Math.round(estTotalMah));
             out.put("apps", arr);
             return out.toString();
         } catch (Exception e) {
-            return "{\"error\":\"" + e.getMessage() + "\"}";
+            return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+        }
+    }
+
+    // Combined detail sheet for a single tapped app (Network + Screen time + App info)
+    private String getAppDetailsData(String pkg, int uid, long startMs, long endMs) {
+        try {
+            ensurePkgMap();
+            if (endMs <= 0) endMs = System.currentTimeMillis();
+            if (startMs <= 0) startMs = endMs - 86400_000L;
+            JSONObject o = new JSONObject();
+            o.put("pkg", pkg);
+            o.put("name", labelCache.containsKey(pkg) ? labelCache.get(pkg) : pkg);
+            o.put("icon", getAppIconBase64(pkg));
+            boolean canOpenInfo = pkg != null && !pkg.startsWith("uid_");
+            o.put("can_open_info", canOpenInfo);
+
+            if (uid <= 0 && canOpenInfo) {
+                try { uid = ctx.getPackageManager().getApplicationInfo(pkg, 0).uid; } catch (Exception ignored) {}
+            }
+
+            long wRx = 0, wTx = 0, mRx = 0, mTx = 0;
+            if (hasUsagePermission() && uid > 0) {
+                NetworkStatsManager nsm = (NetworkStatsManager) ctx.getSystemService(Context.NETWORK_STATS_SERVICE);
+                try {
+                    NetworkStats ns = nsm.queryDetailsForUid(ConnectivityManager.TYPE_WIFI, "", startMs, endMs, uid);
+                    NetworkStats.Bucket b = new NetworkStats.Bucket();
+                    while (ns.hasNextBucket()) { ns.getNextBucket(b); wRx += b.getRxBytes(); wTx += b.getTxBytes(); }
+                    ns.close();
+                } catch (Exception ignored) {}
+                try {
+                    NetworkStats ns = nsm.queryDetailsForUid(ConnectivityManager.TYPE_MOBILE, null, startMs, endMs, uid);
+                    NetworkStats.Bucket b = new NetworkStats.Bucket();
+                    while (ns.hasNextBucket()) { ns.getNextBucket(b); mRx += b.getRxBytes(); mTx += b.getTxBytes(); }
+                    ns.close();
+                } catch (Exception ignored) {}
+            }
+
+            long fgMs = 0;
+            if (hasUsagePermission() && canOpenInfo) {
+                UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService(Context.USAGE_STATS_SERVICE);
+                if ((endMs - startMs) <= 26 * 3600_000L) {
+                    long[] st = queryExactUsageEvents(usm, startMs, endMs).get(pkg);
+                    if (st != null) fgMs = st[0];
+                } else {
+                    UsageStats us = usm.queryAndAggregateUsageStats(startMs, endMs).get(pkg);
+                    if (us != null) fgMs = us.getTotalTimeInForeground();
+                }
+            }
+
+            o.put("wifi_rx", wRx);
+            o.put("wifi_tx", wTx);
+            o.put("mob_rx", mRx);
+            o.put("mob_tx", mTx);
+            o.put("fg_ms", fgMs);
+            o.put("est_mah", Math.round((fgMs / 3600_000.0) * 450.0));
+            return o.toString();
+        } catch (Exception e) {
+            return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
         }
     }
 
@@ -607,16 +869,15 @@ public class BatteryDataBridge {
             JSONObject o = new JSONObject();
             int design = sp.getInt("design_mah", 5000);
 
-            // Average estimated capacity from last 10 valid charge sessions
             SQLiteDatabase rdb = db.getReadableDatabase();
             Cursor c = rdb.rawQuery("SELECT est_full_mah FROM charge_sessions ORDER BY end_ts DESC LIMIT 10", null);
             double sum = 0; int cnt = 0;
             while (c.moveToNext()) { sum += c.getDouble(0); cnt++; }
             c.close();
 
-            // Also try reading kernel cycle_count & charge_full if readable
             String cyc = readSysFile("/sys/class/power_supply/battery/cycle_count");
             String cfull = readSysFile("/sys/class/power_supply/battery/charge_full");
+            long[] dbStat = db.getDbSummary();
 
             double estCap = cnt > 0 ? (sum / cnt) : 0;
             double healthPct = (estCap > 0 && design > 0) ? Math.min(100.0, (estCap * 100.0 / design)) : 0;
@@ -632,9 +893,16 @@ public class BatteryDataBridge {
             o.put("alert_high_temp", sp.getBoolean("alert_high_temp", true));
             o.put("max_temp_c", sp.getInt("max_temp_c", 42));
             o.put("lang", sp.getString("lang", "ar"));
+            o.put("usage_granted", hasUsagePermission());
+            o.put("battery_opt_ignored", isBatteryOptIgnored());
+            o.put("service_running", BatteryMonitorService.isRunning);
+            o.put("db_samples", dbStat[0]);
+            o.put("db_first_ts", dbStat[1]);
+            o.put("db_size_kb", Math.max(1, dbStat[2] / 1024));
+            o.put("app_version", "1.1");
             return o.toString();
         } catch (Exception e) {
-            return "{\"error\":\"" + e.getMessage() + "\"}";
+            return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
         }
     }
 
@@ -650,9 +918,21 @@ public class BatteryDataBridge {
             if (j.has("max_temp_c")) ed.putInt("max_temp_c", Math.max(35, Math.min(55, j.getInt("max_temp_c"))));
             if (j.has("lang")) ed.putString("lang", j.getString("lang"));
             ed.apply();
+            invalidateCache();
             return "{\"ok\":true}";
         } catch (Exception e) {
-            return "{\"ok\":false,\"error\":\"" + e.getMessage() + "\"}";
+            return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+        }
+    }
+
+    @JavascriptInterface
+    public String clearHistory() {
+        try {
+            db.clearAllHistory();
+            invalidateCache();
+            return "{\"ok\":true}";
+        } catch (Exception e) {
+            return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
         }
     }
 
@@ -675,36 +955,99 @@ public class BatteryDataBridge {
     }
 
     @JavascriptInterface
-    public String exportReport() {
+    public void openMiuiAutostart() {
+        // Try Xiaomi / MIUI / HyperOS Autostart manager first, fallback to App Info
         try {
-            long now = System.currentTimeMillis();
-            JSONObject rep = new JSONObject();
-            rep.put("generated_at", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date(now)));
-            rep.put("device", Build.MANUFACTURER + " " + Build.MODEL);
-            rep.put("live", new JSONObject(getLiveTelemetry()));
-            rep.put("history_7d", new JSONObject(getHistoryData(now - 7L * 86400_000L, now, "ALL", "ALL", false)));
-            rep.put("network_7d", new JSONObject(getNetworkUsageData(now - 7L * 86400_000L, now, "ALL", false, "TOTAL")));
-            rep.put("health", new JSONObject(getHealthAndSettings()));
+            Intent i = new Intent();
+            i.setComponent(new ComponentName("com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity"));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            return;
+        } catch (Exception ignored) {}
+        openAppDetails(ctx.getPackageName());
+    }
 
-            File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-            if (!dir.exists()) dir.mkdirs();
-            String fname = "BatteryGuard_Report_" + new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(new Date(now)) + ".json";
-            File outF = new File(dir, fname);
-            try (FileOutputStream fos = new FileOutputStream(outF)) {
-                fos.write(rep.toString(2).getBytes("UTF-8"));
-            }
-            return "{\"ok\":true,\"path\":\"" + outF.getAbsolutePath().replace("\\", "/") + "\"}";
-        } catch (Exception e) {
-            // Fallback to app external files dir
-            try {
-                File f = new File(ctx.getExternalFilesDir(null), "BatteryGuard_Report.json");
-                try (FileOutputStream fos = new FileOutputStream(f)) {
-                    fos.write(getLiveTelemetry().getBytes("UTF-8"));
+    @JavascriptInterface
+    public void openAppDetails(String pkg) {
+        if (pkg == null || pkg.startsWith("uid_")) return;
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            i.setData(Uri.parse("package:" + pkg));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Exception ignored) {}
+    }
+
+    private String writeToDownloads(String filename, String mime, byte[] data) throws Exception {
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
+            cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            ContentResolver cr = ctx.getContentResolver();
+            Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+            if (uri != null) {
+                try (OutputStream os = cr.openOutputStream(uri)) {
+                    if (os != null) os.write(data);
                 }
-                return "{\"ok\":true,\"path\":\"" + f.getAbsolutePath() + "\"}";
-            } catch (Exception e2) {
-                return "{\"ok\":false,\"error\":\"" + e2.getMessage() + "\"}";
+                return "Downloads/" + filename;
             }
         }
+        File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        if (!dir.exists()) dir.mkdirs();
+        File outF = new File(dir, filename);
+        try (FileOutputStream fos = new FileOutputStream(outF)) {
+            fos.write(data);
+        }
+        return outF.getAbsolutePath().replace("\\", "/");
+    }
+
+    @JavascriptInterface
+    public void exportReportAsync(final int reqId, final String format) {
+        executor.execute(() -> {
+            try {
+                long now = System.currentTimeMillis();
+                String stamp = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(new Date(now));
+                if ("csv".equalsIgnoreCase(format)) {
+                    StringBuilder sb = new StringBuilder();
+                    sb.append("timestamp,datetime,level_pct,charging,voltage_mv,temp_c,current_ma,screen_on,net_type\n");
+                    SQLiteDatabase rdb = db.getReadableDatabase();
+                    Cursor c = rdb.rawQuery(
+                        "SELECT ts, level, charging, voltage_mv, temp_c10, current_ma, screen_on, net_type " +
+                        "FROM samples WHERE ts >= ? ORDER BY ts ASC",
+                        new String[]{String.valueOf(now - 30L * 86400_000L)});
+                    SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+                    while (c.moveToNext()) {
+                        long ts = c.getLong(0);
+                        sb.append(ts).append(',')
+                          .append(df.format(new Date(ts))).append(',')
+                          .append(c.getInt(1)).append(',')
+                          .append(c.getInt(2)).append(',')
+                          .append(c.getInt(3)).append(',')
+                          .append(c.getInt(4) / 10.0).append(',')
+                          .append(c.getInt(5)).append(',')
+                          .append(c.getInt(6)).append(',')
+                          .append(c.getString(7)).append('\n');
+                    }
+                    c.close();
+                    String path = writeToDownloads("BatteryGuard_Log_" + stamp + ".csv", "text/csv", sb.toString().getBytes("UTF-8"));
+                    deliverAsync(reqId, "{\"ok\":true,\"path\":" + JSONObject.quote(path) + "}");
+                } else {
+                    JSONObject rep = new JSONObject();
+                    rep.put("app", "BatteryGuard v1.1");
+                    rep.put("generated_at", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date(now)));
+                    rep.put("device", Build.MANUFACTURER + " " + Build.MODEL);
+                    rep.put("live", new JSONObject(getLiveTelemetry(true)));
+                    rep.put("history_7d", new JSONObject(getHistoryData(now - 7L * 86400_000L, now, "ALL", "ALL", false)));
+                    rep.put("network_7d", new JSONObject(getNetworkUsageData(now - 7L * 86400_000L, now, "ALL", false, "TOTAL")));
+                    rep.put("health", new JSONObject(getHealthAndSettings()));
+                    String path = writeToDownloads("BatteryGuard_Report_" + stamp + ".json", "application/json", rep.toString(2).getBytes("UTF-8"));
+                    deliverAsync(reqId, "{\"ok\":true,\"path\":" + JSONObject.quote(path) + "}");
+                }
+            } catch (Exception e) {
+                deliverAsync(reqId, "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
+            }
+        });
     }
 }

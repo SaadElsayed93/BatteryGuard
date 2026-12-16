@@ -19,17 +19,22 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
+
+import java.util.Locale;
 
 public class BatteryMonitorService extends Service {
     private static final String CH_MONITOR = "bg_monitor";
     private static final String CH_ALERTS  = "bg_alerts";
+    public static volatile boolean isRunning = false;
+
     private BatteryDbHelper db;
     private Handler handler;
     private int lastLoggedLevel = -1;
     private int lastLoggedCharging = -1;
     private long lastLogTs = 0;
 
-    // Charge session tracking
+    // Charge session tracking (persisted in SharedPreferences to survive service restarts)
     private boolean inChargeSession = false;
     private long csStartTs = 0;
     private int csStartLvl = 0;
@@ -61,17 +66,19 @@ public class BatteryMonitorService extends Service {
                 Intent sticky = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
                 if (sticky != null) handleBatteryUpdate(sticky, true);
             } catch (Exception ignored) {}
-            handler.postDelayed(this, 10 * 60 * 1000L); // every 10 min
+            handler.postDelayed(this, 10 * 60 * 1000L);
         }
     };
 
     @Override
     public void onCreate() {
         super.onCreate();
+        isRunning = true;
         db = new BatteryDbHelper(this);
         handler = new Handler(Looper.getMainLooper());
+        restoreChargeSession();
         createChannels();
-        startForeground(101, buildMonitorNotif("مراقب البطارية نشط", "جارٍ تسجيل القراءات..."));
+        startForeground(101, buildMonitorNotif("BatteryGuard", "مراقب البطارية نشط في الخلفية..."));
 
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_BATTERY_CHANGED);
@@ -88,11 +95,13 @@ public class BatteryMonitorService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        isRunning = true;
         return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
+        isRunning = false;
         try { unregisterReceiver(receiver); } catch (Exception ignored) {}
         if (handler != null) handler.removeCallbacks(periodicTick);
         super.onDestroy();
@@ -101,14 +110,49 @@ public class BatteryMonitorService extends Service {
     @Override
     public IBinder onBind(Intent intent) { return null; }
 
+    private void restoreChargeSession() {
+        SharedPreferences sp = getSharedPreferences("bg_session", MODE_PRIVATE);
+        inChargeSession = sp.getBoolean("active", false);
+        if (inChargeSession) {
+            csStartTs = sp.getLong("start_ts", 0);
+            csStartLvl = sp.getInt("start_lvl", 0);
+            csStartUah = sp.getLong("start_uah", 0);
+            csPeakWatts = sp.getFloat("peak_w", 0f);
+            csTempSum = sp.getFloat("temp_sum", 0f);
+            csTempCnt = sp.getInt("temp_cnt", 0);
+            chargeAlarmFired = sp.getBoolean("alarm_fired", false);
+            // Discard stale session older than 18 hours
+            if (System.currentTimeMillis() - csStartTs > 18 * 3600_000L) {
+                inChargeSession = false;
+                clearChargeSessionPrefs();
+            }
+        }
+    }
+
+    private void persistChargeSession() {
+        getSharedPreferences("bg_session", MODE_PRIVATE).edit()
+            .putBoolean("active", inChargeSession)
+            .putLong("start_ts", csStartTs)
+            .putInt("start_lvl", csStartLvl)
+            .putLong("start_uah", csStartUah)
+            .putFloat("peak_w", (float) csPeakWatts)
+            .putFloat("temp_sum", (float) csTempSum)
+            .putInt("temp_cnt", csTempCnt)
+            .putBoolean("alarm_fired", chargeAlarmFired)
+            .apply();
+    }
+
+    private void clearChargeSessionPrefs() {
+        getSharedPreferences("bg_session", MODE_PRIVATE).edit().clear().apply();
+    }
+
     public static int readCurrentMa(Context ctx, boolean isCharging) {
         try {
             BatteryManager bm = (BatteryManager) ctx.getSystemService(BATTERY_SERVICE);
             int raw = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
             if (raw == Integer.MIN_VALUE || raw == 0) return 0;
-            // Some devices report microamps (e.g., 450000), others milliamps (450)
+            // Some OEMs report microamps (e.g., 450000), others milliamps (450)
             int ma = (Math.abs(raw) > 10000) ? (raw / 1000) : raw;
-            // Normalize sign: + when charging, - when discharging
             return isCharging ? Math.abs(ma) : -Math.abs(ma);
         } catch (Exception e) {
             return 0;
@@ -164,10 +208,12 @@ public class BatteryMonitorService extends Service {
                 csTempSum = tempC10 / 10.0;
                 csTempCnt = 1;
                 chargeAlarmFired = false;
+                persistChargeSession();
             } else {
                 if (watts > csPeakWatts) csPeakWatts = watts;
                 csTempSum += (tempC10 / 10.0);
                 csTempCnt++;
+                if (csTempCnt % 5 == 0) persistChargeSession();
             }
             checkAlerts(lvl, tempC10 / 10.0, true, now);
         } else {
@@ -176,41 +222,57 @@ public class BatteryMonitorService extends Service {
                 if (dlvl >= 10 && csStartUah > 0 && chargeUah > csStartUah) {
                     double deltaMah = (chargeUah - csStartUah) / 1000.0;
                     double estFull = deltaMah / (dlvl / 100.0);
-                    if (estFull >= 1500 && estFull <= 8000) {
+                    if (estFull >= 1500 && estFull <= 10000) {
                         db.insertChargeSession(csStartTs, now, csStartLvl, lvl, deltaMah, estFull,
                                 csPeakWatts, csTempCnt > 0 ? (csTempSum / csTempCnt) : (tempC10 / 10.0));
                     }
                 }
                 inChargeSession = false;
                 chargeAlarmFired = false;
+                clearChargeSessionPrefs();
             }
             checkAlerts(lvl, tempC10 / 10.0, false, now);
         }
 
         // Throttle DB writes: on level change, charge state change, forced event, or >= 5 min
         if (forceLog || lvl != lastLoggedLevel || (charging ? 1 : 0) != lastLoggedCharging || (now - lastLogTs) >= 300_000L) {
-            db.insertSample(now, lvl, charging ? 1 : 0, voltMv, tempC10, currMa, chargeUah, screenOn ? 1 : 0, netType);
+            long upMs = SystemClock.uptimeMillis();
+            long elMs = SystemClock.elapsedRealtime();
+            db.insertSample(now, lvl, charging ? 1 : 0, voltMv, tempC10, currMa, chargeUah,
+                    screenOn ? 1 : 0, netType, upMs, elMs);
             lastLoggedLevel = lvl;
             lastLoggedCharging = charging ? 1 : 0;
             lastLogTs = now;
-            updateMonitorNotif(lvl, charging, tempC10 / 10.0, watts);
+            updateMonitorNotif(lvl, charging, tempC10 / 10.0, watts, currMa);
         }
     }
 
     private void checkAlerts(int lvl, double tempC, boolean charging, long now) {
         SharedPreferences sp = getSharedPreferences("bg_prefs", MODE_PRIVATE);
+        String lang = sp.getString("lang", "ar");
         if (charging && sp.getBoolean("alert_charge_limit", true)) {
             int limit = sp.getInt("charge_limit_pct", 80);
             if (lvl >= limit && !chargeAlarmFired) {
                 chargeAlarmFired = true;
-                sendAlert(201, "تنبيه حد الشحن (" + lvl + "%)", "البطارية وصلت " + lvl + "% — افصل الشاحن للحفاظ على عمر البطارية.");
+                persistChargeSession();
+                String title = "en".equals(lang)
+                    ? ("Charge Limit Reached (" + lvl + "%)")
+                    : ("تنبيه حد الشحن (" + lvl + "%)");
+                String msg = "en".equals(lang)
+                    ? ("Battery reached " + lvl + "% — unplug charger to preserve battery lifespan.")
+                    : ("البطارية وصلت " + lvl + "% — افصل الشاحن للحفاظ على عمر البطارية.");
+                sendAlert(201, title, msg);
             }
         }
         if (sp.getBoolean("alert_high_temp", true)) {
             int maxT = sp.getInt("max_temp_c", 42);
             if (tempC >= maxT && (now - lastTempAlertTs) > 900_000L) {
                 lastTempAlertTs = now;
-                sendAlert(202, "تحذير ارتفاع حرارة البطارية!", String.format("حرارة البطارية وصلت %.1f°C — خفف الاستخدام أو افصل الشاحن.", tempC));
+                String title = "en".equals(lang) ? "Battery Overheat Warning!" : "تحذير ارتفاع حرارة البطارية!";
+                String msg = "en".equals(lang)
+                    ? String.format(Locale.US, "Battery reached %.1f°C — reduce load or unplug charger.", tempC)
+                    : String.format(Locale.US, "حرارة البطارية وصلت %.1f°C — خفف الاستخدام أو افصل الشاحن.", tempC);
+                sendAlert(202, title, msg);
             }
         }
     }
@@ -218,10 +280,10 @@ public class BatteryMonitorService extends Service {
     private void createChannels() {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            NotificationChannel c1 = new NotificationChannel(CH_MONITOR, "مراقبة البطارية", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel c1 = new NotificationChannel(CH_MONITOR, "Battery Monitor / مراقبة البطارية", NotificationManager.IMPORTANCE_LOW);
             c1.setShowBadge(false);
             nm.createNotificationChannel(c1);
-            NotificationChannel c2 = new NotificationChannel(CH_ALERTS, "تنبيهات البطارية", NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel c2 = new NotificationChannel(CH_ALERTS, "Battery Alerts / تنبيهات البطارية", NotificationManager.IMPORTANCE_HIGH);
             nm.createNotificationChannel(c2);
         }
     }
@@ -234,14 +296,17 @@ public class BatteryMonitorService extends Service {
             : new Notification.Builder(this);
         return b.setContentTitle(title).setContentText(text)
             .setSmallIcon(android.R.drawable.ic_lock_idle_charging)
-            .setOngoing(true).setContentIntent(pi).build();
+            .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(pi).build();
     }
 
-    private void updateMonitorNotif(int lvl, boolean charging, double tempC, double watts) {
+    private void updateMonitorNotif(int lvl, boolean charging, double tempC, double watts, int currMa) {
         try {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            String st = charging ? "جاري الشحن" : "تفريغ";
-            String txt = String.format("%d%% • %s • %.1f°C • %.1fW", lvl, st, tempC, watts);
+            String lang = getSharedPreferences("bg_prefs", MODE_PRIVATE).getString("lang", "ar");
+            String st = charging
+                ? ("en".equals(lang) ? "Charging" : "جاري الشحن")
+                : ("en".equals(lang) ? "Discharging" : "تفريغ");
+            String txt = String.format(Locale.US, "%d%% • %s • %.1f°C • %.1fW (%+dmA)", lvl, st, tempC, watts, currMa);
             nm.notify(101, buildMonitorNotif("BatteryGuard", txt));
         } catch (Exception ignored) {}
     }
