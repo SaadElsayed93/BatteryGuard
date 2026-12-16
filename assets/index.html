@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>BatteryGuard v1.1</title>
+<title>BatteryGuard v1.2</title>
 <style>
   :root {
     --bg: #0B0F17;
@@ -12,45 +12,58 @@
     --border: rgba(148,163,184,0.13);
     --text: #F1F5F9;
     --muted: #94A3B8;
+    --accent: #10B981;
+    --accent2: #059669;
+    --accent-txt: #34D399;
+    --accent-soft: rgba(16,185,129,0.16);
+    --accent-ink: #052e16;
     --green: #10B981;
     --green-soft: rgba(16,185,129,0.16);
     --blue: #38BDF8;
     --blue-soft: rgba(56,189,248,0.16);
     --purple: #A78BFA;
+    --purple-soft: rgba(167,139,250,0.16);
     --amber: #F59E0B;
     --amber-soft: rgba(245,158,11,0.16);
     --red: #EF4444;
     --red-soft: rgba(239,68,68,0.16);
     --radius: 16px;
   }
+  [data-theme="sky"] {
+    --accent: #38BDF8; --accent2: #0284C7; --accent-txt: #7DD3FC;
+    --accent-soft: rgba(56,189,248,0.17); --accent-ink: #082f49;
+  }
+  [data-theme="violet"] {
+    --accent: #A78BFA; --accent2: #7C3AED; --accent-txt: #C4B5FD;
+    --accent-soft: rgba(167,139,250,0.18); --accent-ink: #2e1065;
+  }
+
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
     margin: 0; padding: 0;
     background: var(--bg); color: var(--text);
     font-family: -apple-system, 'Segoe UI', Roboto, Tahoma, sans-serif;
     font-size: 14px; line-height: 1.45;
-    overflow-x: hidden;
-    user-select: none;
+    overflow-x: hidden; user-select: none;
   }
-  body { padding-bottom: 82px; }
+  body { padding-bottom: 84px; }
 
   /* Top Header */
   .topbar {
     position: sticky; top: 0; z-index: 30;
     background: rgba(11,15,23,0.92); backdrop-filter: blur(14px);
-    padding: 11px 16px 10px;
-    border-bottom: 1px solid var(--border);
+    padding: 11px 16px 10px; border-bottom: 1px solid var(--border);
     display: flex; align-items: center; justify-content: space-between;
   }
   .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .brand-dot {
     width: 34px; height: 34px; border-radius: 11px; flex-shrink: 0;
-    background: linear-gradient(135deg, #10B981, #059669);
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
     display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 4px 14px rgba(16,185,129,0.32);
+    box-shadow: 0 4px 14px var(--accent-soft);
   }
   .brand-title { font-weight: 800; font-size: 15.5px; letter-spacing: 0.2px; display: flex; align-items: center; gap: 6px; }
-  .ver-tag { font-size: 10px; font-weight: 800; color: #34D399; background: var(--green-soft); padding: 1px 6px; border-radius: 999px; }
+  .ver-tag { font-size: 10px; font-weight: 800; color: var(--accent-txt); background: var(--accent-soft); padding: 1px 6px; border-radius: 999px; }
   .brand-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px; }
   .top-actions { display: flex; gap: 7px; flex-shrink: 0; }
   .pill-btn {
@@ -64,9 +77,9 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* Main Views */
-  .view { display: none; padding: 12px 14px 18px; animation: fadeIn .18s ease; }
+  .view { display: none; padding: 12px 14px 18px; animation: fadeIn .16s ease; }
   .view.active { display: block; }
-  @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 
   /* Cards */
   .card {
@@ -79,18 +92,19 @@
   }
   .card-title { font-weight: 800; font-size: 13.5px; color: var(--text); }
   .badge {
-    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    font-size: 10.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
     display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
   }
-  .badge.green { background: var(--green-soft); color: #34D399; }
-  .badge.blue  { background: var(--blue-soft);  color: #7DD3FC; }
-  .badge.amber { background: var(--amber-soft); color: #FBBF24; }
-  .badge.red   { background: var(--red-soft);   color: #FCA5A5; }
-  .badge.muted { background: rgba(148,163,184,0.14); color: var(--muted); }
+  .badge.green  { background: var(--green-soft);  color: #34D399; }
+  .badge.blue   { background: var(--blue-soft);   color: #7DD3FC; }
+  .badge.purple { background: var(--purple-soft); color: #C4B5FD; }
+  .badge.amber  { background: var(--amber-soft);  color: #FBBF24; }
+  .badge.red    { background: var(--red-soft);    color: #FCA5A5; }
+  .badge.muted  { background: rgba(148,163,184,0.14); color: var(--muted); }
 
   /* Hero Battery Gauge */
   .hero-card {
-    background: radial-gradient(circle at 50% 18%, rgba(16,185,129,0.10), var(--card) 68%);
+    background: radial-gradient(circle at 50% 18%, var(--accent-soft), var(--card) 68%);
   }
   .gauge-wrap { display: flex; flex-direction: column; align-items: center; padding: 4px 0 4px; }
   .gauge-box { position: relative; width: 178px; height: 178px; }
@@ -99,11 +113,11 @@
     align-items: center; justify-content: center; text-align: center; padding: 14px;
   }
   .gauge-pct { font-size: 40px; font-weight: 900; line-height: 1; letter-spacing: -1px; }
-  .gauge-state { font-size: 12px; font-weight: 700; margin-top: 5px; color: #34D399; }
+  .gauge-state { font-size: 12px; font-weight: 700; margin-top: 5px; color: var(--accent-txt); }
   .gauge-sub { font-size: 10.5px; color: var(--muted); margin-top: 3px; }
   .session-strip {
-    display: none; margin-top: 10px; padding: 8px 11px; border-radius: 11px;
-    background: rgba(16,185,129,0.11); border: 1px solid rgba(16,185,129,0.28);
+    display: none; margin-top: 10px; padding: 9px 11px; border-radius: 12px;
+    background: var(--green-soft); border: 1px solid rgba(16,185,129,0.32);
     font-size: 11.5px; color: #A7F3D0; text-align: center; font-weight: 700;
   }
   .session-strip.show { display: block; }
@@ -116,6 +130,16 @@
     font-size: 10.5px; color: var(--muted); margin-bottom: 4px;
   }
 
+  /* Insights List */
+  .insight-item {
+    display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+    border-radius: 11px; background: var(--card2); border: 1px solid var(--border);
+    margin-bottom: 7px; font-size: 12px; cursor: pointer; transition: transform .12s;
+  }
+  .insight-item:last-child { margin-bottom: 0; }
+  .insight-item:active { transform: scale(0.985); }
+  .ins-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+
   /* Grids */
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
   .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 12px; }
@@ -126,6 +150,24 @@
   .stat-lbl { font-size: 11px; color: var(--muted); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .stat-val { font-size: 18px; font-weight: 800; color: var(--text); direction: ltr; unicode-bidi: isolate; display: inline-block; }
   .stat-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Quota Progress Bar */
+  .quota-row { margin-bottom: 10px; }
+  .quota-row:last-child { margin-bottom: 0; }
+  .quota-hdr { display: flex; justify-content: space-between; font-size: 11.5px; margin-bottom: 4px; }
+  .quota-track { height: 7px; width: 100%; background: rgba(148,163,184,0.14); border-radius: 99px; overflow: hidden; }
+  .quota-fill { height: 100%; border-radius: 99px; transition: width .35s ease; }
+
+  /* Segmented Control */
+  .seg-ctrl {
+    display: inline-flex; background: #0B0F17; border: 1px solid var(--border);
+    border-radius: 999px; padding: 2px; gap: 2px;
+  }
+  .seg-btn {
+    border: none; background: transparent; color: var(--muted);
+    font-size: 10.5px; font-weight: 800; padding: 4px 9px; border-radius: 999px; cursor: pointer;
+  }
+  .seg-btn.active { background: var(--accent); color: var(--accent-ink); }
 
   /* Chips & Filter Bars */
   .chip-row {
@@ -140,9 +182,20 @@
     cursor: pointer; transition: all .14s;
   }
   .chip:active { transform: scale(0.96); }
-  .chip.active { background: #10B981; border-color: #10B981; color: #052e16; }
+  .chip.active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
   .chip.blue.active { background: #38BDF8; border-color: #38BDF8; color: #082f49; }
   .chip.amber.active { background: #F59E0B; border-color: #F59E0B; color: #451a03; }
+  .chip.purple.active { background: #A78BFA; border-color: #A78BFA; color: #2e1065; }
+
+  /* Search box with clear button */
+  .search-wrap { position: relative; margin-bottom: 10px; }
+  .search-clear {
+    position: absolute; top: 50%; transform: translateY(-50%); inset-inline-end: 8px;
+    width: 24px; height: 24px; border-radius: 50%; border: none;
+    background: rgba(148,163,184,0.18); color: var(--text); font-weight: 800;
+    font-size: 13px; cursor: pointer; display: none; align-items: center; justify-content: center;
+  }
+  .search-clear.show { display: flex; }
 
   /* Custom Date Box */
   .custom-date-box {
@@ -157,10 +210,10 @@
     color: var(--text); border-radius: 10px; padding: 8px 10px; font-size: 12.5px;
     outline: none; user-select: text;
   }
-  input:focus { border-color: #38BDF8; }
+  input:focus { border-color: var(--accent); }
   .btn-primary {
-    width: 100%; background: linear-gradient(135deg, #10B981, #059669);
-    border: none; color: #052e16; font-weight: 800; font-size: 13px;
+    width: 100%; background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none; color: var(--accent-ink); font-weight: 800; font-size: 13px;
     padding: 10px 14px; border-radius: 11px; cursor: pointer;
     transition: transform .12s, opacity .12s;
   }
@@ -169,13 +222,22 @@
     width: 100%; background: var(--card2); border: 1px solid var(--border);
     color: var(--text); font-weight: 700; font-size: 12.5px;
     padding: 10px 14px; border-radius: 11px; cursor: pointer;
-    transition: transform .12s, opacity .12s;
   }
   .btn-danger {
     width: 100%; background: var(--red-soft); border: 1px solid rgba(239,68,68,0.35);
     color: #FCA5A5; font-weight: 700; font-size: 12.5px;
     padding: 10px 14px; border-radius: 11px; cursor: pointer;
   }
+
+  /* Theme Swatches */
+  .theme-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .theme-opt {
+    padding: 9px 8px; border-radius: 11px; border: 1.5px solid var(--border);
+    background: var(--card2); color: var(--text); font-weight: 700; font-size: 11.5px;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .theme-opt.active { border-color: var(--accent); background: var(--accent-soft); }
+  .swatch { width: 12px; height: 12px; border-radius: 50%; }
 
   /* App & Network Rows */
   .app-row {
@@ -194,7 +256,11 @@
   .app-info { flex: 1; min-width: 0; }
   .app-name {
     font-weight: 700; font-size: 13px; white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis;
+    overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 5px;
+  }
+  .bg-tag {
+    font-size: 9.5px; font-weight: 800; padding: 1px 5px; border-radius: 6px;
+    background: var(--purple-soft); color: #C4B5FD; flex-shrink: 0;
   }
   .app-meta { font-size: 11px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
   .app-val { text-align: left; flex-shrink: 0; direction: ltr; }
@@ -204,9 +270,9 @@
     height: 5px; width: 100%; background: rgba(148,163,184,0.14);
     border-radius: 99px; overflow: hidden; margin-top: 5px; display: flex;
   }
-  .bar-fill-green { background: var(--green); height: 100%; }
-  .bar-fill-blue  { background: var(--blue);  height: 100%; }
-  .bar-fill-amber { background: var(--amber); height: 100%; }
+  .bar-fill-green  { background: var(--accent); height: 100%; }
+  .bar-fill-blue   { background: var(--blue);   height: 100%; }
+  .bar-fill-amber  { background: var(--amber);  height: 100%; }
 
   /* Skeleton Shimmer Loader */
   .skel-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
@@ -248,10 +314,10 @@
     content: ""; position: absolute; height: 18px; width: 18px; left: 3px; bottom: 3px;
     background: #fff; border-radius: 50%; transition: .2s;
   }
-  input:checked + .slider { background: #10B981; }
+  input:checked + .slider { background: var(--accent); }
   input:checked + .slider:before { transform: translateX(20px); }
 
-  /* Bottom Nav (Material 3 Active Pill) */
+  /* Bottom Nav */
   .bottom-nav {
     position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
     background: rgba(15,22,36,0.96); backdrop-filter: blur(16px);
@@ -269,10 +335,20 @@
     display: flex; align-items: center; justify-content: center;
     transition: background .18s, transform .14s;
   }
-  .nav-item.active { color: #34D399; }
-  .nav-item.active .nav-pill { background: var(--green-soft); }
+  .nav-item.active { color: var(--accent-txt); }
+  .nav-item.active .nav-pill { background: var(--accent-soft); }
   .nav-item:active .nav-pill { transform: scale(0.92); }
   .nav-item svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Scroll-to-Top FAB */
+  .fab-top {
+    position: fixed; bottom: 84px; inset-inline-end: 16px; z-index: 35;
+    width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--border);
+    background: rgba(25,35,56,0.94); color: var(--accent-txt);
+    display: none; align-items: center; justify-content: center;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.45); cursor: pointer;
+  }
+  .fab-top.show { display: flex; }
 
   /* Bottom Sheet Modal */
   .sheet-backdrop {
@@ -292,7 +368,7 @@
   .empty-msg { text-align: center; color: var(--muted); padding: 22px 10px; font-size: 13px; }
   .toast {
     position: fixed; bottom: 88px; left: 50%; transform: translateX(-50%);
-    background: #1E293B; color: #F8FAFC; border: 1px solid #38BDF8;
+    background: #1E293B; color: #F8FAFC; border: 1px solid var(--accent);
     padding: 9px 16px; border-radius: 999px; font-size: 12px; font-weight: 700;
     z-index: 99; display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.45);
     max-width: 90vw; text-align: center;
@@ -304,12 +380,12 @@
 <div class="topbar">
   <div class="brand">
     <div class="brand-dot">
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#052e16" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--accent-ink)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
         <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
       </svg>
     </div>
     <div>
-      <div class="brand-title">BatteryGuard <span class="ver-tag">v1.1</span></div>
+      <div class="brand-title">BatteryGuard <span class="ver-tag">v1.2</span></div>
       <div class="brand-sub" id="hdrModel">مراقب البطارية والإنترنت</div>
     </div>
   </div>
@@ -387,6 +463,15 @@
     </div>
   </div>
 
+  <!-- SMART INSIGHTS CARD -->
+  <div class="card">
+    <div class="card-hdr">
+      <span class="card-title" data-i18n="insights_title">التشخيص الذكي (اليوم)</span>
+      <span class="badge purple" data-i18n="local_ai">محلي 100%</span>
+    </div>
+    <div id="insightsList"><div class="empty-msg" style="padding:10px;">...</div></div>
+  </div>
+
   <div class="card" onclick="switchTab('net')" style="cursor:pointer;">
     <div class="card-hdr">
       <span class="card-title" data-i18n="net_24h_title">استهلاك الإنترنت (آخر 24 ساعة)</span>
@@ -423,7 +508,7 @@
       <div><label data-i18n="from">من</label><input type="datetime-local" id="hFrom"></div>
       <div><label data-i18n="to">إلى</label><input type="datetime-local" id="hTo"></div>
     </div>
-    <button class="btn-primary" onclick="loadHistory()" data-i18n="apply_filter">تطبيق الفلتر</button>
+    <button class="btn-primary" onclick="loadHistory(true)" data-i18n="apply_filter">تطبيق الفلتر</button>
   </div>
 
   <div class="chip-row" id="hModeChips">
@@ -461,8 +546,11 @@
 
   <div class="card">
     <div class="card-hdr">
-      <span class="card-title" data-i18n="chart_title">منحنى البطارية (%) والحرارة (°C)</span>
-      <span class="badge muted" id="hSampleCnt">0</span>
+      <span class="card-title" id="hChartTitle" data-i18n="chart_title">البطارية (%) والحرارة (°C)</span>
+      <div class="seg-ctrl">
+        <button class="seg-btn active" id="cmLvl" onclick="setChartMode('LVL')">% / °C</button>
+        <button class="seg-btn" id="cmPwr" onclick="setChartMode('PWR')">W / mA</button>
+      </div>
     </div>
     <div class="chart-wrap" id="histChartWrap"></div>
     <div class="chart-tip" id="histChartTip" data-i18n="chart_hint">اسحب إصبعك أو اضغط على المنحنى لاستعراض التفاصيل</div>
@@ -471,8 +559,16 @@
   <div class="card">
     <div class="card-hdr">
       <span class="card-title" data-i18n="donut_title">توزيع الاستهلاك (شاشة مفتوحة vs استعداد)</span>
+      <span class="badge muted" id="hSampleCnt">0</span>
     </div>
     <div id="histDonutWrap" style="display:flex;align-items:center;gap:14px;"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr">
+      <span class="card-title" data-i18n="hourly_title">نمط الاستهلاك حسب ساعات اليوم (0–23)</span>
+    </div>
+    <div id="hourlyChartWrap"></div>
   </div>
 
   <div class="card">
@@ -501,7 +597,7 @@
       <div><label data-i18n="from">من</label><input type="datetime-local" id="nFrom"></div>
       <div><label data-i18n="to">إلى</label><input type="datetime-local" id="nTo"></div>
     </div>
-    <button class="btn-primary" onclick="loadNetwork()" data-i18n="apply_filter">تطبيق الفلتر</button>
+    <button class="btn-primary" onclick="loadNetwork(true)" data-i18n="apply_filter">تطبيق الفلتر</button>
   </div>
 
   <div class="grid2">
@@ -514,6 +610,28 @@
       <div class="stat-lbl" style="color:#FCD34D;font-weight:700;" data-i18n="tot_mob">بيانات الهاتف (Mobile)</div>
       <div class="stat-val" style="color:#F59E0B;" id="nMobTot">--</div>
       <div class="stat-sub" id="nMobSplit" style="direction:ltr;">↓ -- • ↑ --</div>
+    </div>
+  </div>
+
+  <!-- DATA QUOTA GUARD CARD -->
+  <div class="card">
+    <div class="card-hdr">
+      <span class="card-title" data-i18n="quota_title">مراقب باقة الإنترنت (Quota Guard)</span>
+      <span class="badge purple" id="nBgBadge">--</span>
+    </div>
+    <div class="quota-row">
+      <div class="quota-hdr">
+        <span data-i18n="q_mob_today">داتا اليوم</span>
+        <span id="qMobTxt" style="direction:ltr;font-weight:700;">--</span>
+      </div>
+      <div class="quota-track"><div id="qMobFill" class="quota-fill" style="width:0%;background:#F59E0B;"></div></div>
+    </div>
+    <div class="quota-row">
+      <div class="quota-hdr">
+        <span data-i18n="q_wifi_month">Wi-Fi هذا الشهر</span>
+        <span id="qWifiTxt" style="direction:ltr;font-weight:700;">--</span>
+      </div>
+      <div class="quota-track"><div id="qWifiFill" class="quota-fill" style="width:0%;background:#38BDF8;"></div></div>
     </div>
   </div>
 
@@ -532,8 +650,16 @@
     <button class="chip" id="nSysBtn" onclick="toggleNetSys(this)" data-i18n="show_sys">إظهار النظام</button>
   </div>
 
-  <div style="margin-bottom:10px;">
-    <input type="text" id="nSearch" data-i18n-ph="search_app" placeholder="ابحث عن تطبيق..." oninput="renderNetApps()">
+  <div class="chip-row" id="nSortChips">
+    <button class="chip purple active" data-s="TOTAL" onclick="setNetSort('TOTAL',this)" data-i18n="ns_tot">ترتيب: الإجمالي</button>
+    <button class="chip purple" data-s="RX" onclick="setNetSort('RX',this)" data-i18n="ns_rx">الأكثر تحميل ↓</button>
+    <button class="chip purple" data-s="TX" onclick="setNetSort('TX',this)" data-i18n="ns_tx">الأكثر رفع ↑</button>
+    <button class="chip purple" data-s="BG" onclick="setNetSort('BG',this)" data-i18n="ns_bg">الأكثر في الخلفية</button>
+  </div>
+
+  <div class="search-wrap">
+    <input type="text" id="nSearch" data-i18n-ph="search_app" placeholder="ابحث عن تطبيق..." oninput="onSearchInput('nSearch','nSearchClr',renderNetApps)">
+    <button class="search-clear" id="nSearchClr" onclick="clearSearch('nSearch','nSearchClr',renderNetApps)">×</button>
   </div>
 
   <div class="card">
@@ -562,8 +688,9 @@
     <button class="chip" id="aSysBtn" onclick="toggleAppSys(this)" data-i18n="show_sys">إظهار النظام</button>
   </div>
 
-  <div style="margin-bottom:10px;">
-    <input type="text" id="aSearch" data-i18n-ph="search_app" placeholder="ابحث عن تطبيق..." oninput="renderAppList()">
+  <div class="search-wrap">
+    <input type="text" id="aSearch" data-i18n-ph="search_app" placeholder="ابحث عن تطبيق..." oninput="onSearchInput('aSearch','aSearchClr',renderAppList)">
+    <button class="search-clear" id="aSearchClr" onclick="clearSearch('aSearch','aSearchClr',renderAppList)">×</button>
   </div>
 
   <div class="grid2">
@@ -573,7 +700,7 @@
     </div>
     <div class="stat-tile">
       <div class="stat-lbl" data-i18n="est_drain">الاستهلاك التقديري</div>
-      <div class="stat-val" style="font-size:17px;color:#34D399;" id="aTotMah">-- mAh</div>
+      <div class="stat-val" style="font-size:17px;color:var(--accent-txt);" id="aTotMah">-- mAh</div>
     </div>
   </div>
 
@@ -610,6 +737,16 @@
     </div>
   </div>
 
+  <!-- THEME ACCENT PICKER -->
+  <div class="card">
+    <div class="card-hdr"><span class="card-title" data-i18n="theme_title">لون الواجهة (OLED Accent)</span></div>
+    <div class="theme-row">
+      <button class="theme-opt active" id="th-emerald" onclick="setTheme('emerald',true)"><span class="swatch" style="background:#10B981;"></span><span data-i18n="th_em">زمردي</span></button>
+      <button class="theme-opt" id="th-sky" onclick="setTheme('sky',true)"><span class="swatch" style="background:#38BDF8;"></span><span data-i18n="th_sky">سماوي</span></button>
+      <button class="theme-opt" id="th-violet" onclick="setTheme('violet',true)"><span class="swatch" style="background:#A78BFA;"></span><span data-i18n="th_vio">بنفسجي</span></button>
+    </div>
+  </div>
+
   <div class="card">
     <div class="card-hdr">
       <span class="card-title" data-i18n="sys_status">حالة عمل الخلفية والصلاحيات</span>
@@ -627,7 +764,7 @@
   </div>
 
   <div class="card">
-    <div class="card-hdr"><span class="card-title" data-i18n="alerts_title">التنبيهات الذكية والإعدادات</span></div>
+    <div class="card-hdr"><span class="card-title" data-i18n="alerts_title">حماية البطارية والباقة (20%–80%)</span></div>
     <div class="setting-row">
       <div>
         <div style="font-weight:700;" data-i18n="set_chg_lim">تنبيه حد الشحن الآمن</div>
@@ -641,6 +778,17 @@
     </div>
     <div class="setting-row">
       <div>
+        <div style="font-weight:700;" data-i18n="set_low_lim">تنبيه انخفاض البطارية</div>
+        <div style="font-size:11px;color:var(--muted);" data-i18n="set_low_desc">ينبهك قبل التفريغ العميق للحفاظ على الخلايا</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="sLowAlert" onchange="saveCfg()"><span class="slider"></span></label>
+    </div>
+    <div class="setting-row">
+      <div style="font-weight:700;" data-i18n="set_low_pct">نسبة التنبيه المنخفض (%)</div>
+      <input type="number" id="sLowPct" value="20" min="5" max="40" style="width:82px;text-align:center;" onchange="saveCfg()">
+    </div>
+    <div class="setting-row">
+      <div>
         <div style="font-weight:700;" data-i18n="set_temp_lim">تحذير ارتفاع الحرارة</div>
         <div style="font-size:11px;color:var(--muted);" data-i18n="set_temp_desc">إشعار فوري عند تجاوز الحرارة المحددة</div>
       </div>
@@ -649,6 +797,28 @@
     <div class="setting-row">
       <div style="font-weight:700;" data-i18n="set_max_temp">الحد الأقصى للحرارة (°C)</div>
       <input type="number" id="sMaxTemp" value="42" min="35" max="55" style="width:82px;text-align:center;" onchange="saveCfg()">
+    </div>
+    <div class="setting-row">
+      <div>
+        <div style="font-weight:700;" data-i18n="set_quota_al">منبّه باقة الداتا اليومي</div>
+        <div style="font-size:11px;color:var(--muted);" data-i18n="set_quota_desc">إشعار عند تخطي حد استهلاك بيانات الهاتف</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="sQuotaAlert" onchange="saveCfg()"><span class="slider"></span></label>
+    </div>
+    <div class="setting-row">
+      <div style="font-weight:700;" data-i18n="set_mob_mb">حد داتا اليوم (MB)</div>
+      <input type="number" id="sMobMb" value="1024" min="50" max="50000" style="width:94px;text-align:center;" onchange="saveCfg()">
+    </div>
+    <div class="setting-row">
+      <div style="font-weight:700;" data-i18n="set_wifi_gb">باقة Wi-Fi الشهرية (GB)</div>
+      <input type="number" id="sWifiGb" value="250" min="10" max="5000" style="width:94px;text-align:center;" onchange="saveCfg()">
+    </div>
+    <div class="setting-row">
+      <div>
+        <div style="font-weight:700;" data-i18n="set_compact">إشعار شريط الحالة المختصر</div>
+        <div style="font-size:11px;color:var(--muted);" data-i18n="set_compact_desc">يعرض النسبة والحرارة فقط بدون الوات والأمبير</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="sCompact" onchange="saveCfg()"><span class="slider"></span></label>
     </div>
     <div class="setting-row">
       <div style="font-weight:700;" data-i18n="set_design">سعة البطارية الأصلية (mAh)</div>
@@ -669,7 +839,12 @@
   </div>
 </div>
 
-<!-- BOTTOM NAVIGATION (5 TABS WITH CRISP SVG ICONS) -->
+<!-- SCROLL TO TOP FAB -->
+<button id="fabTop" class="fab-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="Top">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+</button>
+
+<!-- BOTTOM NAVIGATION -->
 <nav class="bottom-nav">
   <button class="nav-item active" id="nav-dash" onclick="switchTab('dash')">
     <span class="nav-pill"><svg viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>
@@ -715,42 +890,51 @@ const I18N = {
     batt_temp: 'حرارة البطارية',
     sot_rate: 'استهلاك الشاشة مفتوحة',
     off_rate: 'استهلاك وضع الاستعداد',
-    net_24h_title: 'استهلاك الإنترنت (آخر 24 ساعة)',
-    mobile_data: 'بيانات الهاتف',
+    insights_title: 'التشخيص الذكي (اليوم)', local_ai: 'محلي 100%',
+    net_24h_title: 'استهلاك الإنترنت (آخر 24 ساعة)', mobile_data: 'بيانات الهاتف',
     r_unplug: 'منذ الشحن', r_today: 'اليوم', r_yesterday: 'أمس', r_1h: 'آخر ساعة',
     r_6h: '6 ساعات', r_24h: '24 ساعة', r_7d: 'أسبوع', r_30d: 'شهر', r_custom: 'تاريخ مخصص',
     from: 'من', to: 'إلى', apply_filter: 'تطبيق الفلتر',
     f_all: 'الكل', f_dis: 'تفريغ فقط', f_chg: 'شحن فقط', f_on: 'شاشة مفتوحة', f_off: 'وضع الاستعداد',
     f_all_nets: 'كل الشبكات', f_anom: '⚠ الشذوذ والحرارة',
     period_drain: 'استهلاك الفترة', screen_time: 'وقت الشاشة', peak_temp: 'أقصى حرارة',
-    chart_title: 'منحنى البطارية (%) والحرارة (°C)',
+    chart_title: 'البطارية (%) والحرارة (°C)', chart_pwr_title: 'الطاقة (W) والتيار (mA)',
     chart_hint: 'اسحب إصبعك أو اضغط على المنحنى لاستعراض التفاصيل',
     donut_title: 'توزيع الاستهلاك (شاشة مفتوحة vs استعداد)',
+    hourly_title: 'نمط الاستهلاك حسب ساعات اليوم (0–23)',
     sessions_title: 'جلسات الشحن المسجلة',
     tot_wifi: 'إجمالي Wi-Fi', tot_mob: 'بيانات الهاتف (Mobile)',
+    quota_title: 'مراقب باقة الإنترنت (Quota Guard)', q_mob_today: 'داتا اليوم', q_wifi_month: 'Wi-Fi هذا الشهر',
     net_timeline: 'توزيع الاستهلاك الزمني (Wi-Fi vs Mobile)',
     wifi_only: 'Wi-Fi فقط', mob_only: 'الداتا فقط', show_sys: 'إظهار النظام',
+    ns_tot: 'ترتيب: الإجمالي', ns_rx: 'الأكثر تحميل ↓', ns_tx: 'الأكثر رفع ↑', ns_bg: 'الأكثر في الخلفية',
     search_app: 'ابحث عن تطبيق...', net_per_app: 'استهلاك كل تطبيق (اضغط للتفاصيل)',
     sort_drain: 'الأكثر استهلاكاً', sort_recent: 'الأحدث استخداماً',
     tot_fg: 'إجمالي وقت الشاشة النشط', est_drain: 'الاستهلاك التقديري',
     apps_drain_title: 'استهلاك التطبيقات (اضغط للتفاصيل)',
     health_title: 'صحة البطارية التقديرية', est_cap: 'السعة الفعلية المقدّرة', design_cap: 'سعة المصنع (Design)',
     health_note: 'تُحسب السعة الحقيقية تلقائياً بعد كل جلسة شحن تزيد عن +10% عبر عداد الشحنة الحقيقي للهاردوير.',
+    theme_title: 'لون الواجهة (OLED Accent)', th_em: 'زمردي', th_sky: 'سماوي', th_vio: 'بنفسجي',
     sys_status: 'حالة عمل الخلفية والصلاحيات', btn_autostart: 'تشغيل تلقائي (MIUI)', btn_battopt: 'توفير الطاقة',
-    alerts_title: 'التنبيهات الذكية والإعدادات',
+    alerts_title: 'حماية البطارية والباقة (20%–80%)',
     set_chg_lim: 'تنبيه حد الشحن الآمن', set_chg_desc: 'ينبهك تفصل الشاحن لحماية عمر البطارية',
-    set_chg_pct: 'نسبة تنبيه الشحن (%)', set_temp_lim: 'تحذير ارتفاع الحرارة',
-    set_temp_desc: 'إشعار فوري عند تجاوز الحرارة المحددة', set_max_temp: 'الحد الأقصى للحرارة (°C)',
+    set_chg_pct: 'نسبة تنبيه الشحن (%)',
+    set_low_lim: 'تنبيه انخفاض البطارية', set_low_desc: 'ينبهك قبل التفريغ العميق للحفاظ على الخلايا',
+    set_low_pct: 'نسبة التنبيه المنخفض (%)',
+    set_temp_lim: 'تحذير ارتفاع الحرارة', set_temp_desc: 'إشعار فوري عند تجاوز الحرارة المحددة',
+    set_max_temp: 'الحد الأقصى للحرارة (°C)',
+    set_quota_al: 'منبّه باقة الداتا اليومي', set_quota_desc: 'إشعار عند تخطي حد استهلاك بيانات الهاتف',
+    set_mob_mb: 'حد داتا اليوم (MB)', set_wifi_gb: 'باقة Wi-Fi الشهرية (GB)',
+    set_compact: 'إشعار شريط الحالة المختصر', set_compact_desc: 'يعرض النسبة والحرارة فقط بدون الوات والأمبير',
     set_design: 'سعة البطارية الأصلية (mAh)', tools_title: 'تصدير التقارير وإدارة السجل',
     btn_exp_json: 'تصدير JSON', btn_exp_csv: 'تصدير CSV',
     btn_usage_set: 'إعدادات صلاحية الاستخدام', btn_clear_db: 'مسح سجل البطارية المحفوظ',
     nav_dash: 'الرئيسية', nav_hist: 'السجل', nav_net: 'النت', nav_apps: 'التطبيقات', nav_health: 'الصحة',
-    full: 'مشحونة بالكامل', charging: 'جاري الشحن', discharging: 'تفريغ طبيعي',
-    fast_chg: 'شحن سريع ⚡', normal_chg: 'شحن قياسي', slow_chg: 'شحن بطيء',
-    eta_full: 'متبقي للشحن الكامل ~ ', eta_empty: 'الوقت المتوقع ~ ',
+    full: 'مشحونة بالكامل', turbo_chg: 'شحن تيربو ⚡⚡', fast_chg: 'شحن سريع ⚡', normal_chg: 'شحن قياسي', slow_chg: 'شحن بطيء — راجع الكابل ⚠',
+    discharging: 'تفريغ طبيعي', eta_full: 'متبقي للشحن الكامل ~ ', eta_empty: 'الوقت المتوقع ~ ',
     health_lbl: 'الحالة: ', temp_high: 'مرتفعة ⚠', temp_warm: 'دافئة', temp_cool: 'ممتازة ❄',
     sot_lbl: 'شاشة مفتوحة: ', deep_lbl: 'نوم عميق: ', no_net: 'بدون نت', data_net: 'داتا',
-    samples: 'قراءة', apps_unit: 'تطبيق', total_lbl: 'الإجمالي: ',
+    samples: 'قراءة', apps_unit: 'تطبيق', total_lbl: 'الإجمالي: ', bg_lbl: 'خلفي', fg_lbl: 'أمامي',
     saved_ok: 'تم حفظ الإعدادات ✓', confirm_clear: 'اضغط مرة تانية للتأكيد ومسح السجل',
     cleared_ok: 'تم مسح السجل بنجاح ✓', exported_ok: 'تم الحفظ في ',
     open_app_info: 'فتح إعدادات التطبيق (إيقاف / تقييد)', close_btn: 'إغلاق',
@@ -770,42 +954,51 @@ const I18N = {
     batt_temp: 'Battery Temperature',
     sot_rate: 'Screen-On Drain',
     off_rate: 'Standby Drain',
-    net_24h_title: 'Network Usage (Last 24h)',
-    mobile_data: 'Mobile Data',
+    insights_title: 'Smart Insights (Today)', local_ai: '100% On-Device',
+    net_24h_title: 'Network Usage (Last 24h)', mobile_data: 'Mobile Data',
     r_unplug: 'Since Unplug', r_today: 'Today', r_yesterday: 'Yesterday', r_1h: '1 Hour',
     r_6h: '6 Hours', r_24h: '24 Hours', r_7d: '7 Days', r_30d: '30 Days', r_custom: 'Custom',
     from: 'From', to: 'To', apply_filter: 'Apply Filter',
     f_all: 'All', f_dis: 'Discharging', f_chg: 'Charging', f_on: 'Screen On', f_off: 'Standby',
     f_all_nets: 'All Networks', f_anom: '⚠ Anomalies / Heat',
     period_drain: 'Period Drain', screen_time: 'Screen Time', peak_temp: 'Peak Temp',
-    chart_title: 'Battery (%) & Temperature (°C)',
+    chart_title: 'Battery (%) & Temperature (°C)', chart_pwr_title: 'Power (W) & Current (mA)',
     chart_hint: 'Drag or tap anywhere on the chart to inspect details',
     donut_title: 'Drain Breakdown (Screen-On vs Standby)',
+    hourly_title: 'Hourly Drain Pattern (00–23h)',
     sessions_title: 'Recorded Charge Sessions',
     tot_wifi: 'Total Wi-Fi', tot_mob: 'Mobile Data',
+    quota_title: 'Data Quota Guard', q_mob_today: 'Today Mobile Data', q_wifi_month: 'This Month Wi-Fi',
     net_timeline: 'Usage Timeline (Wi-Fi vs Mobile)',
     wifi_only: 'Wi-Fi Only', mob_only: 'Mobile Only', show_sys: 'System Apps',
+    ns_tot: 'Sort: Total', ns_rx: 'Most Download ↓', ns_tx: 'Most Upload ↑', ns_bg: 'Most Background',
     search_app: 'Search apps...', net_per_app: 'Per-App Usage (Tap for details)',
     sort_drain: 'Top Usage', sort_recent: 'Recently Used',
     tot_fg: 'Active Screen Time', est_drain: 'Estimated Drain',
     apps_drain_title: 'App Battery Drain (Tap for details)',
     health_title: 'Estimated Battery Health', est_cap: 'Estimated Capacity', design_cap: 'Design Capacity',
     health_note: 'Effective capacity is computed automatically after any +10% charge session using hardware charge counters.',
+    theme_title: 'Interface Accent (OLED)', th_em: 'Emerald', th_sky: 'Sky Blue', th_vio: 'Violet',
     sys_status: 'Background & Permission Status', btn_autostart: 'MIUI Autostart', btn_battopt: 'Battery Saver',
-    alerts_title: 'Smart Alerts & Settings',
+    alerts_title: 'Battery & Quota Guard (20%–80%)',
     set_chg_lim: 'Safe Charge Limit Alert', set_chg_desc: 'Alerts you to unplug and extend battery lifespan',
-    set_chg_pct: 'Charge Alert Level (%)', set_temp_lim: 'Overheat Warning',
-    set_temp_desc: 'Instant notification above threshold temperature', set_max_temp: 'Max Temperature (°C)',
+    set_chg_pct: 'Charge Alert Level (%)',
+    set_low_lim: 'Low Battery Reminder', set_low_desc: 'Alerts before deep discharge to protect cells',
+    set_low_pct: 'Low Battery Level (%)',
+    set_temp_lim: 'Overheat Warning', set_temp_desc: 'Instant notification above threshold temperature',
+    set_max_temp: 'Max Temperature (°C)',
+    set_quota_al: 'Daily Mobile Data Alert', set_quota_desc: 'Notifies when daily mobile data limit is exceeded',
+    set_mob_mb: 'Daily Mobile Limit (MB)', set_wifi_gb: 'Monthly Wi-Fi Quota (GB)',
+    set_compact: 'Compact Status Notification', set_compact_desc: 'Shows only battery % & temp without W/mA',
     set_design: 'Design Capacity (mAh)', tools_title: 'Export Reports & Storage',
     btn_exp_json: 'Export JSON', btn_exp_csv: 'Export CSV',
     btn_usage_set: 'Usage Access Settings', btn_clear_db: 'Clear Saved Battery History',
     nav_dash: 'Home', nav_hist: 'History', nav_net: 'Network', nav_apps: 'Apps', nav_health: 'Health',
-    full: 'Fully Charged', charging: 'Charging', discharging: 'Discharging',
-    fast_chg: 'Fast Charge ⚡', normal_chg: 'Standard Charge', slow_chg: 'Slow USB',
-    eta_full: 'Time to full ~ ', eta_empty: 'Est. remaining ~ ',
+    full: 'Fully Charged', turbo_chg: 'Turbo Charge ⚡⚡', fast_chg: 'Fast Charge ⚡', normal_chg: 'Standard Charge', slow_chg: 'Slow Charge — Check Cable ⚠',
+    discharging: 'Discharging', eta_full: 'Time to full ~ ', eta_empty: 'Est. remaining ~ ',
     health_lbl: 'Health: ', temp_high: 'Hot ⚠', temp_warm: 'Warm', temp_cool: 'Cool ❄',
     sot_lbl: 'Screen-On: ', deep_lbl: 'Deep Sleep: ', no_net: 'Offline', data_net: 'Mobile',
-    samples: 'pts', apps_unit: 'apps', total_lbl: 'Total: ',
+    samples: 'pts', apps_unit: 'apps', total_lbl: 'Total: ', bg_lbl: 'BG', fg_lbl: 'FG',
     saved_ok: 'Settings saved ✓', confirm_clear: 'Tap again to confirm clearing history',
     cleared_ok: 'History cleared ✓', exported_ok: 'Saved to ',
     open_app_info: 'Open Android App Info', close_btn: 'Close',
@@ -819,12 +1012,16 @@ const I18N = {
 
 let currentTab = 'dash';
 let lang = 'ar';
+let theme = 'emerald';
 let appVisible = true;
 let dashTimer = null;
 let livePowerBuf = [];
 let clearArmed = false;
 
-// Async bridge dispatcher (prevents UI freeze and ignores stale responses)
+// Smart 30s tab cache to eliminate flicker on tab switching
+const tabCacheTs = { hist: 0, net: 0, apps: 0, insights: 0 };
+
+// Async bridge dispatcher
 let _reqSeq = 1;
 const _pending = {};
 const _latestTag = {};
@@ -839,8 +1036,7 @@ function callAsync(tag, invokeFn, onDone) {
 window.__onAsyncResult = function(reqId, jsonStr) {
   const rec = _pending[reqId];
   delete _pending[reqId];
-  if (!rec) return;
-  if (_latestTag[rec.tag] !== reqId) return; // stale request superseded
+  if (!rec || _latestTag[rec.tag] !== reqId) return;
   try { rec.onDone(JSON.parse(jsonStr)); } catch (e) {}
 };
 
@@ -855,20 +1051,14 @@ window.__onAppResume = function() {
   refreshCurrentTab(false);
 };
 window.__handleBack = function() {
-  if (document.getElementById('appSheet').classList.contains('show')) {
-    closeSheet();
-    return true;
-  }
-  if (currentTab !== 'dash') {
-    switchTab('dash');
-    return true;
-  }
+  if (document.getElementById('appSheet').classList.contains('show')) { closeSheet(); return true; }
+  if (currentTab !== 'dash') { switchTab('dash'); return true; }
   return false;
 };
 
 // Filter states
-let hRange = '24h', hMode = 'ALL', hNet = 'ALL', hAnom = false;
-let nRange = '24h', nFilter = 'ALL', nSys = false, nCacheData = null;
+let hRange = '24h', hMode = 'ALL', hNet = 'ALL', hAnom = false, hChartMode = 'LVL', hLastPts = [];
+let nRange = '24h', nFilter = 'ALL', nSort = 'TOTAL', nSys = false, nCacheData = null;
 let aRange = '24h', aSort = 'DRAIN', aSys = false, aCacheData = null;
 
 function t(k) { return (I18N[lang] && I18N[lang][k]) || I18N.ar[k] || k; }
@@ -876,6 +1066,19 @@ function esc(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function setTheme(name, persist) {
+  theme = (name === 'sky' || name === 'violet') ? name : 'emerald';
+  document.documentElement.setAttribute('data-theme', theme);
+  ['emerald', 'sky', 'violet'].forEach(k => {
+    const el = document.getElementById('th-' + k);
+    if (el) el.classList.toggle('active', k === theme);
+  });
+  if (persist) {
+    try { AndroidBridge.saveSettings(JSON.stringify({ theme })); } catch(e){}
+    toast(t('saved_ok'));
+  }
 }
 
 function applyI18n() {
@@ -890,6 +1093,7 @@ function applyI18n() {
     const key = el.getAttribute('data-i18n-ph');
     if (I18N[lang][key] !== undefined) el.placeholder = I18N[lang][key];
   });
+  document.getElementById('hChartTitle').textContent = hChartMode === 'PWR' ? t('chart_pwr_title') : t('chart_title');
 }
 
 function toast(msg) {
@@ -912,6 +1116,17 @@ function skeletonRows(n) {
   return h;
 }
 
+function onSearchInput(inId, clrId, cb) {
+  const val = document.getElementById(inId).value || '';
+  document.getElementById(clrId).classList.toggle('show', val.length > 0);
+  cb();
+}
+function clearSearch(inId, clrId, cb) {
+  document.getElementById(inId).value = '';
+  document.getElementById(clrId).classList.remove('show');
+  cb();
+}
+
 function fmtBytes(b) {
   if (!b || b <= 0) return '0 B';
   if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
@@ -919,13 +1134,11 @@ function fmtBytes(b) {
   if (b >= 1024)       return (b / 1024).toFixed(0) + ' KB';
   return b + ' B';
 }
-
 function fmtSpeed(bps) {
   if (!bps || bps < 1024) return (bps || 0) + ' B/s';
   if (bps >= 1048576) return (bps / 1048576).toFixed(1) + ' MB/s';
   return (bps / 1024).toFixed(0) + ' KB/s';
 }
-
 function fmtMins(m) {
   m = Math.round(m || 0);
   if (lang === 'en') {
@@ -935,7 +1148,6 @@ function fmtMins(m) {
   if (m < 60) return m + 'د';
   return Math.floor(m / 60) + 'س ' + (m % 60) + 'د';
 }
-
 function fmtTime(ts) {
   const d = new Date(ts);
   return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
@@ -952,14 +1164,8 @@ function toInputLocal(ts) {
 function rangeToMs(r, fromId, toId) {
   const now = Date.now();
   if (r === 'unplug') return [0, now];
-  if (r === 'today') {
-    const d = new Date(); d.setHours(0, 0, 0, 0);
-    return [d.getTime(), now];
-  }
-  if (r === 'yesterday') {
-    const d = new Date(); d.setHours(0, 0, 0, 0);
-    return [d.getTime() - 86400000, d.getTime() - 1000];
-  }
+  if (r === 'today') { const d = new Date(); d.setHours(0,0,0,0); return [d.getTime(), now]; }
+  if (r === 'yesterday') { const d = new Date(); d.setHours(0,0,0,0); return [d.getTime()-86400000, d.getTime()-1000]; }
   if (r === '1h')  return [now - 3600000, now];
   if (r === '6h')  return [now - 6*3600000, now];
   if (r === '24h') return [now - 24*3600000, now];
@@ -981,6 +1187,7 @@ function switchTab(tab) {
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   document.getElementById('tab-' + tab).classList.add('active');
   document.getElementById('nav-' + tab).classList.add('active');
+  window.scrollTo({ top: 0 });
   refreshCurrentTab(false);
 }
 
@@ -988,15 +1195,16 @@ function manualRefresh() {
   const ico = document.getElementById('refIco');
   ico.classList.add('spin');
   setTimeout(() => ico.classList.remove('spin'), 650);
+  tabCacheTs.hist = 0; tabCacheTs.net = 0; tabCacheTs.apps = 0; tabCacheTs.insights = 0;
   try { AndroidBridge.invalidateCache(); } catch(e){}
   refreshCurrentTab(true);
 }
 
 function refreshCurrentTab(force) {
-  if (currentTab === 'dash') loadDashboard(!!force);
-  else if (currentTab === 'hist') loadHistory();
-  else if (currentTab === 'net') loadNetwork();
-  else if (currentTab === 'apps') loadApps();
+  if (currentTab === 'dash') { loadDashboard(!!force); loadInsights(!!force); }
+  else if (currentTab === 'hist') loadHistory(!!force);
+  else if (currentTab === 'net') loadNetwork(!!force);
+  else if (currentTab === 'apps') loadApps(!!force);
   else if (currentTab === 'health') loadHealth();
 }
 
@@ -1004,11 +1212,12 @@ function toggleLang() {
   lang = (lang === 'ar') ? 'en' : 'ar';
   applyI18n();
   try { AndroidBridge.saveSettings(JSON.stringify({lang})); } catch(e){}
-  refreshCurrentTab(false);
+  tabCacheTs.insights = 0;
+  refreshCurrentTab(true);
   toast(lang === 'ar' ? 'تم التبديل للعربية' : 'Switched to English');
 }
 
-/* ===== TAB 1: DASHBOARD ===== */
+/* ===== TAB 1: DASHBOARD & SMART INSIGHTS ===== */
 function renderLiveSpark() {
   const wrap = document.getElementById('liveSparkWrap');
   if (livePowerBuf.length < 2) {
@@ -1017,11 +1226,10 @@ function renderLiveSpark() {
   }
   const W = 300, H = 34;
   const maxV = Math.max(1.5, ...livePowerBuf.map(x => x.w));
-  const minV = 0;
   let path = '', area = '';
   livePowerBuf.forEach((pt, i) => {
     const x = (i / (livePowerBuf.length - 1)) * W;
-    const y = H - 4 - ((pt.w - minV) / (maxV - minV)) * (H - 8);
+    const y = H - 4 - (pt.w / maxV) * (H - 8);
     path += (i === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1) + ' ';
     if (i === 0) area = `M0,${H} L${x.toFixed(1)},${y.toFixed(1)} `;
     else area += `L${x.toFixed(1)},${y.toFixed(1)} `;
@@ -1036,33 +1244,100 @@ function renderLiveSpark() {
   </svg>`;
 }
 
+function loadInsights(force) {
+  if (typeof AndroidBridge === 'undefined') return;
+  if (!force && (Date.now() - tabCacheTs.insights) < 60000) return;
+  callAsync('insights', id => AndroidBridge.getSmartInsightsAsync(id), ins => {
+    if (ins.error) return;
+    tabCacheTs.insights = Date.now();
+    const items = [];
+    if (ins.top_net_name) {
+      items.push({
+        col: '#38BDF8', tab: 'net',
+        txt: lang === 'en'
+          ? `Top Data App Today: ${ins.top_net_name} (${fmtBytes(ins.top_net_bytes)})`
+          : `أكثر تطبيق سحب نت اليوم: ${ins.top_net_name} (${fmtBytes(ins.top_net_bytes)})`
+      });
+    }
+    if (ins.top_bg_name && ins.top_bg_bytes >= 10485760) {
+      items.push({
+        col: '#A78BFA', tab: 'net',
+        txt: lang === 'en'
+          ? `Highest Background Data: ${ins.top_bg_name} (${fmtBytes(ins.top_bg_bytes)} in BG)`
+          : `أعلى سحب نت في الخلفية اليوم: ${ins.top_bg_name} (${fmtBytes(ins.top_bg_bytes)})`
+      });
+    }
+    if (ins.top_app_name) {
+      items.push({
+        col: '#10B981', tab: 'apps',
+        txt: lang === 'en'
+          ? `Most Used App Today: ${ins.top_app_name} (${fmtMins(ins.top_app_min)})`
+          : `أكثر تطبيق استخدمته اليوم: ${ins.top_app_name} (${fmtMins(ins.top_app_min)})`
+      });
+    }
+    if (ins.peak_temp >= 40) {
+      items.push({
+        col: '#EF4444', tab: 'hist',
+        txt: lang === 'en'
+          ? `Thermal Alert: Battery peaked at ${ins.peak_temp}°C in the last 24h.`
+          : `تنبيه حراري: البطارية وصلت ${ins.peak_temp}°C خلال آخر 24 ساعة.`
+      });
+    } else if (ins.peak_temp > 0) {
+      items.push({
+        col: '#10B981', tab: 'hist',
+        txt: lang === 'en'
+          ? `Healthy Thermals: Max battery temp stayed cool at ${ins.peak_temp}°C.`
+          : `حرارة ممتازة: أقصى حرارة مسجلة خلال آخر يوم كانت ${ins.peak_temp}°C فقط.`
+      });
+    }
+    if (ins.recent_sessions >= 2 && ins.full_charge_hits >= 2) {
+      items.push({
+        col: '#F59E0B', tab: 'health',
+        txt: lang === 'en'
+          ? `Lifespan Tip: Recent charges hit 100%. Unplugging near 80% doubles cycle life.`
+          : `نصيحة لعمر البطارية: آخر جلسات الشحن وصلت 100% — الفصل عند 80% يضاعف عمرها.`
+      });
+    }
+    const el = document.getElementById('insightsList');
+    if (!items.length) {
+      el.innerHTML = `<div class="empty-msg" style="padding:10px;">${lang==='en'?'Collecting today\'s telemetry...':'جاري تجميع بيانات اليوم للتشخيص...'}</div>`;
+      return;
+    }
+    el.innerHTML = items.map(it =>
+      `<div class="insight-item" onclick="switchTab('${it.tab}')"><span class="ins-dot" style="background:${it.col};"></span><span>${esc(it.txt)}</span></div>`
+    ).join('');
+  });
+}
+
 function loadDashboard(forceSlow) {
   if (typeof AndroidBridge === 'undefined') return;
   const d = JSON.parse(AndroidBridge.getLiveTelemetry(!!forceSlow));
   if (d.error) return;
 
-  if (d.lang && d.lang !== lang && !window._langInited) {
-    lang = d.lang;
+  if (!window._prefsInited) {
+    if (d.lang) lang = d.lang;
+    if (d.theme) setTheme(d.theme, false);
     applyI18n();
+    window._prefsInited = true;
   }
-  window._langInited = true;
 
   document.getElementById('hdrModel').textContent = (d.model || 'Android') + ' • ' + t('subtitle');
   document.getElementById('permBanner').classList.toggle('show', !d.usage_granted);
 
   const pct = d.level || 0;
   document.getElementById('dPct').textContent = pct + '%';
-  const circ = 477.5;
   const ring = document.getElementById('gaugeRing');
-  ring.style.strokeDashoffset = circ * (1 - pct / 100);
-  ring.style.stroke = d.charging ? '#10B981' : (pct <= 20 ? '#EF4444' : (pct <= 45 ? '#F59E0B' : '#38BDF8'));
+  ring.style.strokeDashoffset = 477.5 * (1 - pct / 100);
+  ring.style.stroke = d.charging ? '#10B981' : (pct <= 20 ? '#EF4444' : (pct <= 45 ? '#F59E0B' : 'var(--accent)'));
 
   const stEl = document.getElementById('dState');
   if (d.full) { stEl.textContent = t('full'); stEl.style.color = '#34D399'; }
   else if (d.charging) {
-    const sp = d.charge_speed === 'FAST' ? t('fast_chg') : (d.charge_speed === 'NORMAL' ? t('normal_chg') : t('slow_chg'));
+    const sp = d.charge_speed === 'TURBO' ? t('turbo_chg')
+      : (d.charge_speed === 'FAST' ? t('fast_chg')
+      : (d.charge_speed === 'NORMAL' ? t('normal_chg') : t('slow_chg')));
     stEl.textContent = sp + ' (' + d.charge_type + ')';
-    stEl.style.color = '#34D399';
+    stEl.style.color = d.charge_speed === 'SLOW' ? '#FBBF24' : '#34D399';
   } else {
     stEl.textContent = t('discharging');
     stEl.style.color = '#7DD3FC';
@@ -1086,20 +1361,19 @@ function loadDashboard(forceSlow) {
   document.getElementById('dNetBadge').textContent = d.net_type === 'WIFI' ? 'Wi-Fi' : (d.net_type === 'MOBILE' ? t('data_net') : t('no_net'));
   document.getElementById('dChargeMah').textContent = (d.charge_mah || '--') + ' mAh';
 
-  // Active charge session strip
   const csStrip = document.getElementById('activeSessionStrip');
   if (d.charging && d.active_session) {
     const s = d.active_session;
     const durMin = Math.max(1, Math.round((Date.now() - s.start_ts) / 60000));
+    const spd = s.pct_per_hr > 0 ? ` • ${s.pct_per_hr}%/h` : '';
     csStrip.textContent = lang === 'en'
-      ? `Session: ${s.start_lvl}% → ${pct}% (+${Math.max(0, pct - s.start_lvl)}%) • ${fmtMins(durMin)} • Peak ${s.peak_watts}W`
-      : `جلسة الشحن: ${s.start_lvl}% ← ${pct}% (+${Math.max(0, pct - s.start_lvl)}%) • ${fmtMins(durMin)} • أقصى قدرة ${s.peak_watts}W`;
+      ? `Charger Test: ${s.start_lvl}% → ${pct}% (${fmtMins(durMin)}) • Peak ${s.peak_watts}W${spd}`
+      : `اختبار الشاحن: ${s.start_lvl}% ← ${pct}% (${fmtMins(durMin)}) • أقصى قدرة ${s.peak_watts}W${spd}`;
     csStrip.classList.add('show');
   } else {
     csStrip.classList.remove('show');
   }
 
-  // Update live sparkline buffer
   livePowerBuf.push({ w: d.watts || 0, chg: !!d.charging });
   if (livePowerBuf.length > 18) livePowerBuf.shift();
   renderLiveSpark();
@@ -1138,37 +1412,46 @@ function loadDashboard(forceSlow) {
   document.getElementById('dMob24').textContent = fmtBytes(d.mobile_24h_bytes);
 }
 
-/* ===== TAB 2: HISTORY & STATS ===== */
+/* ===== TAB 2: HISTORY, DUAL-MODE CHART & HOURLY PATTERN ===== */
 function setHistRange(r, btn) {
   hRange = r;
   document.querySelectorAll('#hRangeChips .chip').forEach(c => c.classList.remove('active'));
   btn.classList.add('active');
   document.getElementById('hCustomBox').classList.toggle('show', r === 'custom');
-  if (r !== 'custom') loadHistory();
+  if (r !== 'custom') loadHistory(true);
 }
 function setHistMode(m, btn) {
   hMode = m;
   document.querySelectorAll('#hModeChips .chip').forEach(c => c.classList.remove('active'));
   btn.classList.add('active');
-  loadHistory();
+  loadHistory(true);
 }
 function setHistNet(n, btn) {
   hNet = n;
   document.querySelectorAll('#hNetChips .chip:not(#hAnomBtn)').forEach(c => c.classList.remove('active'));
   btn.classList.add('active');
-  loadHistory();
+  loadHistory(true);
 }
 function toggleHistAnom(btn) {
   hAnom = !hAnom;
   btn.classList.toggle('active', hAnom);
-  loadHistory();
+  loadHistory(true);
+}
+function setChartMode(m) {
+  hChartMode = m;
+  document.getElementById('cmLvl').classList.toggle('active', m === 'LVL');
+  document.getElementById('cmPwr').classList.toggle('active', m === 'PWR');
+  document.getElementById('hChartTitle').textContent = m === 'PWR' ? t('chart_pwr_title') : t('chart_title');
+  renderHistChart(hLastPts);
 }
 
-function loadHistory() {
+function loadHistory(force) {
   if (typeof AndroidBridge === 'undefined') return;
+  if (!force && (Date.now() - tabCacheTs.hist) < 30000 && hLastPts.length) return;
   const [s, e] = rangeToMs(hRange, 'hFrom', 'hTo');
   callAsync('hist', id => AndroidBridge.getHistoryAsync(id, s, e, hMode, hNet, hAnom), d => {
     if (d.error) return;
+    tabCacheTs.hist = Date.now();
     const k = d.kpis || {}, pk = d.prev_kpis || {};
     document.getElementById('hDrainPct').textContent = (k.total_drain_pct || 0) + '%';
     document.getElementById('hDrainMah').textContent = (k.total_mah || 0) + ' mAh';
@@ -1184,8 +1467,10 @@ function loadHistory() {
       document.getElementById('hCmpBadge').textContent = lang === 'en' ? 'Collecting' : 'جاري التجميع';
     }
 
-    renderHistChart(d.points || []);
+    hLastPts = d.points || [];
+    renderHistChart(hLastPts);
     renderDonut(k);
+    renderHourlyDrain(d.hourly_drain || []);
     renderSessions(d.sessions || []);
   });
 }
@@ -1196,46 +1481,66 @@ function renderHistChart(pts) {
     wrap.innerHTML = `<div class="empty-msg">${lang === 'en' ? 'Chart populates automatically as battery samples are logged.' : 'سيظهر المنحنى تلقائياً مع تجميع قراءات البطارية خلال الفترة المحددة.'}</div>`;
     return;
   }
-  const W = 340, H = 160, padL = 30, padR = 12, padT = 12, padB = 22;
+  const W = 340, H = 160, padL = 32, padR = 12, padT = 12, padB = 22;
   const minTs = pts[0].ts, maxTs = Math.max(pts[pts.length-1].ts, minTs + 60000);
   const xOf = ts => padL + ((ts - minTs) / (maxTs - minTs)) * (W - padL - padR);
-  const yLvl = v => padT + (1 - v / 100) * (H - padT - padB);
-  const yTmp = tv => padT + (1 - Math.max(0, Math.min(1, (tv - 20) / 35))) * (H - padT - padB);
 
-  let lvlPath = '', areaPath = '', tmpPath = '', dots = '';
+  let mainPath = '', areaPath = '', secPath = '', dots = '';
   const coords = [];
-  pts.forEach((p, idx) => {
-    const x = xOf(p.ts), y = yLvl(p.lvl), yt = yTmp(p.temp);
-    coords.push({ x, y, idx });
-    lvlPath += (idx === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1) + ' ';
-    tmpPath += (idx === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + yt.toFixed(1) + ' ';
-    if (idx === 0) areaPath = `M${x.toFixed(1)},${H-padB} L${x.toFixed(1)},${y.toFixed(1)} `;
-    else areaPath += `L${x.toFixed(1)},${y.toFixed(1)} `;
-    if (idx === pts.length - 1) areaPath += `L${x.toFixed(1)},${H-padB} Z`;
-    if (p.anom || pts.length <= 30) {
-      const col = p.chg ? '#10B981' : (p.anom ? '#EF4444' : '#38BDF8');
-      dots += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.4" fill="${col}" fill-opacity="0.9"/>`;
-    }
-  });
-  window._histPts = pts;
-  window._histCoords = coords;
+  let lblTop = '100%', lblMid = '50%', lblBot = '0%', mainCol = '#10B981', secCol = '#F59E0B';
 
+  if (hChartMode === 'PWR') {
+    const maxW = Math.max(5, ...pts.map(p => p.w || 0));
+    const maxMa = Math.max(500, ...pts.map(p => Math.abs(p.ma || 0)));
+    lblTop = maxW.toFixed(0) + 'W'; lblMid = (maxW/2).toFixed(0) + 'W'; lblBot = '0W';
+    mainCol = '#38BDF8'; secCol = '#A78BFA';
+    const yW = v => padT + (1 - Math.min(1, v / maxW)) * (H - padT - padB);
+    const yM = v => padT + (1 - Math.min(1, Math.abs(v) / maxMa)) * (H - padT - padB);
+    pts.forEach((p, idx) => {
+      const x = xOf(p.ts), y = yW(p.w || 0), ym = yM(p.ma || 0);
+      coords.push({ x, y, idx });
+      mainPath += (idx === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1) + ' ';
+      secPath  += (idx === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + ym.toFixed(1) + ' ';
+      if (idx === 0) areaPath = `M${x.toFixed(1)},${H-padB} L${x.toFixed(1)},${y.toFixed(1)} `;
+      else areaPath += `L${x.toFixed(1)},${y.toFixed(1)} `;
+      if (idx === pts.length - 1) areaPath += `L${x.toFixed(1)},${H-padB} Z`;
+    });
+  } else {
+    const yLvl = v => padT + (1 - v / 100) * (H - padT - padB);
+    const yTmp = tv => padT + (1 - Math.max(0, Math.min(1, (tv - 20) / 35))) * (H - padT - padB);
+    pts.forEach((p, idx) => {
+      const x = xOf(p.ts), y = yLvl(p.lvl), yt = yTmp(p.temp);
+      coords.push({ x, y, idx });
+      mainPath += (idx === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1) + ' ';
+      secPath  += (idx === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + yt.toFixed(1) + ' ';
+      if (idx === 0) areaPath = `M${x.toFixed(1)},${H-padB} L${x.toFixed(1)},${y.toFixed(1)} `;
+      else areaPath += `L${x.toFixed(1)},${y.toFixed(1)} `;
+      if (idx === pts.length - 1) areaPath += `L${x.toFixed(1)},${H-padB} Z`;
+      if (p.anom || pts.length <= 28) {
+        const col = p.chg ? '#10B981' : (p.anom ? '#EF4444' : '#38BDF8');
+        dots += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.4" fill="${col}" fill-opacity="0.9"/>`;
+      }
+    });
+  }
+
+  window._histPts = pts;
+  const yTop = padT, yMid = padT + (H - padT - padB) / 2, yBot = H - padB;
   wrap.innerHTML = `<svg id="histSvg" viewBox="0 0 ${W} ${H}" width="100%" style="display:block;cursor:crosshair;">
     <defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#10B981" stop-opacity="0.34"/>
-      <stop offset="100%" stop-color="#10B981" stop-opacity="0.02"/>
+      <stop offset="0%" stop-color="${mainCol}" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="${mainCol}" stop-opacity="0.02"/>
     </linearGradient></defs>
-    <line x1="${padL}" y1="${yLvl(100)}" x2="${W-padR}" y2="${yLvl(100)}" stroke="rgba(148,163,184,0.12)" stroke-dasharray="3"/>
-    <line x1="${padL}" y1="${yLvl(50)}" x2="${W-padR}" y2="${yLvl(50)}" stroke="rgba(148,163,184,0.12)" stroke-dasharray="3"/>
-    <line x1="${padL}" y1="${yLvl(0)}" x2="${W-padR}" y2="${yLvl(0)}" stroke="rgba(148,163,184,0.18)"/>
-    <text x="2" y="${yLvl(100)+4}" fill="#94A3B8" font-size="9">100%</text>
-    <text x="6" y="${yLvl(50)+4}" fill="#94A3B8" font-size="9">50%</text>
-    <text x="10" y="${yLvl(0)+3}" fill="#94A3B8" font-size="9">0%</text>
+    <line x1="${padL}" y1="${yTop}" x2="${W-padR}" y2="${yTop}" stroke="rgba(148,163,184,0.12)" stroke-dasharray="3"/>
+    <line x1="${padL}" y1="${yMid}" x2="${W-padR}" y2="${yMid}" stroke="rgba(148,163,184,0.12)" stroke-dasharray="3"/>
+    <line x1="${padL}" y1="${yBot}" x2="${W-padR}" y2="${yBot}" stroke="rgba(148,163,184,0.18)"/>
+    <text x="2" y="${yTop+4}" fill="#94A3B8" font-size="8.5">${lblTop}</text>
+    <text x="2" y="${yMid+4}" fill="#94A3B8" font-size="8.5">${lblMid}</text>
+    <text x="6" y="${yBot+3}" fill="#94A3B8" font-size="8.5">${lblBot}</text>
     <path d="${areaPath}" fill="url(#gArea)"/>
-    <path d="${lvlPath}" fill="none" stroke="#10B981" stroke-width="2.4" stroke-linejoin="round"/>
-    <path d="${tmpPath}" fill="none" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="4,3" opacity="0.85"/>
+    <path d="${mainPath}" fill="none" stroke="${mainCol}" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="${secPath}" fill="none" stroke="${secCol}" stroke-width="1.5" stroke-dasharray="4,3" opacity="0.85"/>
     ${dots}
-    <line id="scrubLine" x1="0" y1="${padT}" x2="0" y2="${H-padB}" stroke="#38BDF8" stroke-width="1.2" stroke-dasharray="2,2" visibility="hidden"/>
+    <line id="scrubLine" x1="0" y1="${padT}" x2="0" y2="${yBot}" stroke="#38BDF8" stroke-width="1.2" stroke-dasharray="2,2" visibility="hidden"/>
     <circle id="scrubDot" cx="0" cy="0" r="5" fill="#38BDF8" stroke="#0B0F17" stroke-width="2" visibility="hidden"/>
     <text x="${padL}" y="${H-5}" fill="#94A3B8" font-size="9">${fmtTime(minTs)}</text>
     <text x="${W-padR-28}" y="${H-5}" fill="#94A3B8" font-size="9">${fmtTime(maxTs)}</text>
@@ -1289,6 +1594,27 @@ function renderDonut(k) {
     </div>`;
 }
 
+function renderHourlyDrain(arr) {
+  const el = document.getElementById('hourlyChartWrap');
+  if (!arr || !arr.length || Math.max(...arr) <= 0) {
+    el.innerHTML = `<div class="empty-msg" style="padding:10px;">${lang==='en'?'Hourly profile builds as battery drains across the day.':'سيظهر التوزيع بالساعة مع تجميع قراءات الاستهلاك.'}</div>`;
+    return;
+  }
+  const maxV = Math.max(1, ...arr);
+  el.innerHTML = `<div style="display:flex;align-items:flex-end;gap:3px;height:68px;direction:ltr;padding-top:6px;">` +
+    arr.map((v, hr) => {
+      const hPx = Math.max(3, Math.round((v / maxV) * 54));
+      const col = (v / maxV) >= 0.75 ? '#EF4444' : ((v / maxV) >= 0.4 ? '#F59E0B' : '#38BDF8');
+      const lbl = String(hr).padStart(2, '0') + ':00';
+      return `<div style="flex:1;height:58px;display:flex;align-items:flex-end;cursor:pointer;" onclick="toast('${lbl} → -${v}%')">
+        <div style="width:100%;height:${hPx}px;background:${col};opacity:${v>0?0.9:0.15};border-radius:3px 3px 0 0;"></div>
+      </div>`;
+    }).join('') + `</div>
+    <div style="display:flex;justify-content:space-between;font-size:9.5px;color:var(--muted);direction:ltr;margin-top:3px;">
+      <span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>23h</span>
+    </div>`;
+}
+
 function renderSessions(list) {
   const el = document.getElementById('hSessionsList');
   if (!list.length) {
@@ -1309,42 +1635,70 @@ function renderSessions(list) {
     </div>`).join('');
 }
 
-/* ===== TAB 3: NETWORK USAGE ===== */
+/* ===== TAB 3: NETWORK USAGE & QUOTA GUARD ===== */
 function setNetRange(r, btn) {
   nRange = r;
   document.querySelectorAll('#nRangeChips .chip').forEach(c => c.classList.remove('active'));
   btn.classList.add('active');
   document.getElementById('nCustomBox').classList.toggle('show', r === 'custom');
-  if (r !== 'custom') loadNetwork();
+  if (r !== 'custom') loadNetwork(true);
 }
 function setNetFilter(f, btn) {
   nFilter = f;
   document.querySelectorAll('#nFilterChips .chip:not(#nSysBtn)').forEach(c => c.classList.remove('active'));
   btn.classList.add('active');
-  loadNetwork();
+  loadNetwork(true);
+}
+function setNetSort(s, btn) {
+  nSort = s;
+  document.querySelectorAll('#nSortChips .chip').forEach(c => c.classList.remove('active'));
+  btn.classList.add('active');
+  loadNetwork(true);
 }
 function toggleNetSys(btn) {
   nSys = !nSys;
   btn.classList.toggle('active', nSys);
-  loadNetwork();
+  loadNetwork(true);
 }
 
-function loadNetwork() {
+function loadNetwork(force) {
   if (typeof AndroidBridge === 'undefined') return;
+  if (!force && nCacheData && (Date.now() - tabCacheTs.net) < 30000) return;
   document.getElementById('netAppsList').innerHTML = skeletonRows(5);
   const [s, e] = rangeToMs(nRange, 'nFrom', 'nTo');
-  callAsync('net', id => AndroidBridge.getNetworkUsageAsync(id, s, e, nFilter, nSys, nFilter), d => {
+  const effectiveSort = (nSort === 'TOTAL') ? nFilter : nSort;
+  callAsync('net', id => AndroidBridge.getNetworkUsageAsync(id, s, e, nFilter, nSys, effectiveSort), d => {
     if (d.permission_missing) {
       document.getElementById('netAppsList').innerHTML =
         `<div class="empty-msg">${t('perm_desc')}<br><button class="btn-primary" style="margin-top:8px;max-width:200px;" onclick="AndroidBridge.openUsageAccessSettings()">${t('open_perm')}</button></div>`;
       return;
     }
+    tabCacheTs.net = Date.now();
     nCacheData = d;
     document.getElementById('nWifiTot').textContent = fmtBytes(d.wifi_total);
     document.getElementById('nWifiSplit').textContent = '↓ ' + fmtBytes(d.wifi_rx) + ' • ↑ ' + fmtBytes(d.wifi_tx);
     document.getElementById('nMobTot').textContent = fmtBytes(d.mob_total);
     document.getElementById('nMobSplit').textContent = '↓ ' + fmtBytes(d.mob_rx) + ' • ↑ ' + fmtBytes(d.mob_tx);
     document.getElementById('nGrandTot').textContent = t('total_lbl') + fmtBytes(d.grand_total);
+
+    // Background data ratio badge + Quota Guard bars
+    const bgPct = d.grand_total > 0 ? Math.round((d.bg_total || 0) * 100 / d.grand_total) : 0;
+    document.getElementById('nBgBadge').textContent = `${t('bg_lbl')}: ${fmtBytes(d.bg_total)} (${bgPct}%)`;
+
+    const mobLimBytes = Math.max(1, (d.daily_mob_mb || 1024) * 1048576);
+    const mobP = Math.min(100, Math.round(((d.today_mob_bytes || 0) * 100) / mobLimBytes));
+    document.getElementById('qMobTxt').textContent = `${fmtBytes(d.today_mob_bytes)} / ${d.daily_mob_mb || 1024} MB (${mobP}%)`;
+    const mobBar = document.getElementById('qMobFill');
+    mobBar.style.width = mobP + '%';
+    mobBar.style.background = mobP >= 100 ? '#EF4444' : (mobP >= 80 ? '#F59E0B' : '#10B981');
+
+    const wifiLimBytes = Math.max(1, (d.monthly_wifi_gb || 250) * 1073741824);
+    const wifiP = Math.min(100, Math.round(((d.month_wifi_bytes || 0) * 100) / wifiLimBytes));
+    document.getElementById('qWifiTxt').textContent = `${fmtBytes(d.month_wifi_bytes)} / ${d.monthly_wifi_gb || 250} GB (${wifiP}%)`;
+    const wifiBar = document.getElementById('qWifiFill');
+    wifiBar.style.width = wifiP + '%';
+    wifiBar.style.background = wifiP >= 100 ? '#EF4444' : (wifiP >= 80 ? '#F59E0B' : '#38BDF8');
+
     renderNetBars(d.buckets || []);
     renderNetApps();
   });
@@ -1379,17 +1733,26 @@ function renderNetApps() {
     el.innerHTML = `<div class="empty-msg">${lang === 'en' ? 'No network usage recorded in this period.' : 'لا يوجد استهلاك مسجّل في هذه الفترة.'}</div>`;
     return;
   }
-  const topVal = Math.max(1, apps[0].sort_val || apps[0].total);
+  const getMetric = a => {
+    if (nSort === 'RX') return a.rx_total;
+    if (nSort === 'TX') return a.tx_total;
+    if (nSort === 'BG') return a.bg_bytes;
+    return nFilter === 'WIFI' ? a.wifi_total : (nFilter === 'MOBILE' ? a.mob_total : a.total);
+  };
+  const topVal = Math.max(1, getMetric(apps[0]));
   const [s, e] = rangeToMs(nRange, 'nFrom', 'nTo');
   el.innerHTML = apps.map(a => {
-    const wPct = Math.min(100, (a.wifi_total / topVal) * 100);
-    const mPct = Math.min(100 - wPct, (a.mob_total / topVal) * 100);
+    const wPct = Math.min(100, (a.wifi_total / Math.max(1, a.total)) * Math.min(100, (getMetric(a) / topVal) * 100));
+    const mPct = Math.min(100 - wPct, (a.mob_total / Math.max(1, a.total)) * Math.min(100, (getMetric(a) / topVal) * 100));
     const ico = a.icon ? `<img class="app-icon" src="${a.icon}">` : `<div class="app-icon">${esc((a.name||'?')[0])}</div>`;
-    const mainBytes = nFilter === 'WIFI' ? a.wifi_total : (nFilter === 'MOBILE' ? a.mob_total : a.total);
+    const mainBytes = getMetric(a);
+    const subTxt = nSort === 'TX' ? ('↑' + fmtBytes(a.tx_total)) : (nSort === 'BG' ? (t('bg_lbl') + ' ' + Math.round((a.bg_bytes||0)*100/Math.max(1,a.total)) + '%') : ('↓' + fmtBytes(a.rx_total)));
+    const bgTag = (a.bg_bytes > 1048576 && a.bg_bytes > a.total * 0.25)
+      ? `<span class="bg-tag">${t('bg_lbl')} ${fmtBytes(a.bg_bytes)}</span>` : '';
     return `<div class="app-row" onclick="openAppSheet('${esc(a.pkg)}',${a.uid||0},${s},${e})">
       ${ico}
       <div class="app-info">
-        <div class="app-name">${esc(a.name)}</div>
+        <div class="app-name"><span style="overflow:hidden;text-overflow:ellipsis;">${esc(a.name)}</span>${bgTag}</div>
         <div class="app-meta">
           <span style="color:#7DD3FC;">Wi-Fi: ${fmtBytes(a.wifi_total)}</span>
           <span style="color:#FCD34D;">${t('data_net')}: ${fmtBytes(a.mob_total)}</span>
@@ -1401,7 +1764,7 @@ function renderNetApps() {
       </div>
       <div class="app-val">
         <div class="app-val-main">${fmtBytes(mainBytes)}</div>
-        <div class="app-val-sub">↓${fmtBytes(a.wifi_rx+a.mob_rx)}</div>
+        <div class="app-val-sub">${subTxt}</div>
       </div>
     </div>`;
   }).join('');
@@ -1412,22 +1775,23 @@ function setAppRange(r, btn) {
   aRange = r;
   document.querySelectorAll('#aRangeChips .chip').forEach(c => c.classList.remove('active'));
   btn.classList.add('active');
-  loadApps();
+  loadApps(true);
 }
 function setAppSort(s, btn) {
   aSort = s;
   document.getElementById('aSortDrain').classList.toggle('active', s === 'DRAIN');
   document.getElementById('aSortRecent').classList.toggle('active', s === 'RECENT');
-  loadApps();
+  loadApps(true);
 }
 function toggleAppSys(btn) {
   aSys = !aSys;
   btn.classList.toggle('active', aSys);
-  loadApps();
+  loadApps(true);
 }
 
-function loadApps() {
+function loadApps(force) {
   if (typeof AndroidBridge === 'undefined') return;
+  if (!force && aCacheData && (Date.now() - tabCacheTs.apps) < 30000) return;
   document.getElementById('appsList').innerHTML = skeletonRows(5);
   const [s, e] = rangeToMs(aRange);
   callAsync('apps', id => AndroidBridge.getAppUsageAsync(id, s, e, aSys, aSort), d => {
@@ -1435,6 +1799,7 @@ function loadApps() {
       document.getElementById('appsList').innerHTML = `<div class="empty-msg">${t('perm_desc')}</div>`;
       return;
     }
+    tabCacheTs.apps = Date.now();
     aCacheData = d;
     document.getElementById('aTotFg').textContent = fmtMins(d.total_fg_min);
     document.getElementById('aTotMah').textContent = (d.total_est_mah || 0) + ' mAh';
@@ -1465,14 +1830,14 @@ function renderAppList() {
         <div class="bar-track"><div class="bar-fill-green" style="width:${w.toFixed(1)}%"></div></div>
       </div>
       <div class="app-val">
-        <div class="app-val-main" style="color:#34D399;">~${a.est_mah} mAh</div>
+        <div class="app-val-main" style="color:var(--accent-txt);">~${a.est_mah} mAh</div>
         <div class="app-val-sub">${a.share_pct}%</div>
       </div>
     </div>`;
   }).join('');
 }
 
-/* ===== APP DETAIL BOTTOM SHEET ===== */
+/* ===== APP DETAIL BOTTOM SHEET (WITH FG/BG DATA SPLIT) ===== */
 function openAppSheet(pkg, uid, startMs, endMs) {
   const sheet = document.getElementById('appSheet');
   const body = document.getElementById('sheetBody');
@@ -1494,21 +1859,23 @@ function openAppSheet(pkg, uid, startMs, endMs) {
       <div class="grid2" style="margin-bottom:10px;">
         <div style="background:var(--card2);padding:10px;border-radius:12px;">
           <div class="stat-lbl" style="color:#7DD3FC;">Wi-Fi</div>
-          <div class="stat-val" style="font-size:16px;color:#38BDF8;">${fmtBytes(wTot)}</div>
+          <div class="stat-val" style="font-size:15.5px;color:#38BDF8;">${fmtBytes(wTot)}</div>
           <div class="stat-sub" style="direction:ltr;">↓ ${fmtBytes(d.wifi_rx)} • ↑ ${fmtBytes(d.wifi_tx)}</div>
         </div>
         <div style="background:var(--card2);padding:10px;border-radius:12px;">
           <div class="stat-lbl" style="color:#FCD34D;">${t('mobile_data')}</div>
-          <div class="stat-val" style="font-size:16px;color:#F59E0B;">${fmtBytes(mTot)}</div>
+          <div class="stat-val" style="font-size:15.5px;color:#F59E0B;">${fmtBytes(mTot)}</div>
           <div class="stat-sub" style="direction:ltr;">↓ ${fmtBytes(d.mob_rx)} • ↑ ${fmtBytes(d.mob_tx)}</div>
         </div>
         <div style="background:var(--card2);padding:10px;border-radius:12px;">
-          <div class="stat-lbl">${t('screen_time')}</div>
-          <div class="stat-val" style="font-size:16px;">${fmtMins((d.fg_ms||0)/60000)}</div>
+          <div class="stat-lbl" style="color:#C4B5FD;">${t('fg_lbl')} / ${t('bg_lbl')}</div>
+          <div class="stat-val" style="font-size:14.5px;color:#C4B5FD;">${fmtBytes(d.bg_bytes)} ${t('bg_lbl')}</div>
+          <div class="stat-sub">${t('fg_lbl')}: ${fmtBytes(d.fg_bytes)}</div>
         </div>
         <div style="background:var(--card2);padding:10px;border-radius:12px;">
-          <div class="stat-lbl">${t('est_drain')}</div>
-          <div class="stat-val" style="font-size:16px;color:#34D399;">~${d.est_mah||0} mAh</div>
+          <div class="stat-lbl">${t('screen_time')}</div>
+          <div class="stat-val" style="font-size:15.5px;color:var(--accent-txt);">${fmtMins((d.fg_ms||0)/60000)}</div>
+          <div class="stat-sub">~${d.est_mah||0} mAh</div>
         </div>
       </div>
       <div style="display:flex;flex-direction:column;gap:8px;">
@@ -1518,9 +1885,7 @@ function openAppSheet(pkg, uid, startMs, endMs) {
   });
 }
 
-function closeSheet() {
-  document.getElementById('appSheet').classList.remove('show');
-}
+function closeSheet() { document.getElementById('appSheet').classList.remove('show'); }
 
 /* ===== TAB 5: HEALTH & SETTINGS ===== */
 function loadHealth() {
@@ -1532,6 +1897,8 @@ function loadHealth() {
   document.getElementById('hlthBadge').textContent = h.health_pct > 0 ? (h.health_pct + '%') : t('measuring');
   document.getElementById('hlthSessions').textContent = t('based_on') + h.sessions_count + t('sessions_u');
   document.getElementById('hlthCycles').textContent = t('cycles_lbl') + (h.kernel_cycles || t('protected'));
+
+  if (h.theme) setTheme(h.theme, false);
 
   const setChip = (id, ok, txtOk, txtNo) => {
     const el = document.getElementById(id);
@@ -1545,8 +1912,14 @@ function loadHealth() {
 
   document.getElementById('sChgAlert').checked = !!h.alert_charge_limit;
   document.getElementById('sChgPct').value = h.charge_limit_pct || 80;
+  document.getElementById('sLowAlert').checked = !!h.alert_low_batt;
+  document.getElementById('sLowPct').value = h.low_batt_pct || 20;
   document.getElementById('sTempAlert').checked = !!h.alert_high_temp;
   document.getElementById('sMaxTemp').value = h.max_temp_c || 42;
+  document.getElementById('sQuotaAlert').checked = !!h.alert_data_quota;
+  document.getElementById('sMobMb').value = h.daily_mob_mb || 1024;
+  document.getElementById('sWifiGb').value = h.monthly_wifi_gb || 250;
+  document.getElementById('sCompact').checked = !!h.notif_compact;
   document.getElementById('sDesign').value = h.design_mah || 5000;
 }
 
@@ -1554,12 +1927,22 @@ function saveCfg() {
   const payload = {
     alert_charge_limit: document.getElementById('sChgAlert').checked,
     charge_limit_pct: parseInt(document.getElementById('sChgPct').value || '80', 10),
+    alert_low_batt: document.getElementById('sLowAlert').checked,
+    low_batt_pct: parseInt(document.getElementById('sLowPct').value || '20', 10),
     alert_high_temp: document.getElementById('sTempAlert').checked,
     max_temp_c: parseInt(document.getElementById('sMaxTemp').value || '42', 10),
+    alert_data_quota: document.getElementById('sQuotaAlert').checked,
+    daily_mob_mb: parseInt(document.getElementById('sMobMb').value || '1024', 10),
+    monthly_wifi_gb: parseInt(document.getElementById('sWifiGb').value || '250', 10),
+    notif_compact: document.getElementById('sCompact').checked,
     design_mah: parseInt(document.getElementById('sDesign').value || '5000', 10)
   };
   const r = JSON.parse(AndroidBridge.saveSettings(JSON.stringify(payload)));
-  if (r.ok) { toast(t('saved_ok')); loadHealth(); }
+  if (r.ok) {
+    tabCacheTs.net = 0;
+    toast(t('saved_ok'));
+    loadHealth();
+  }
 }
 
 function doExport(fmt) {
@@ -1578,7 +1961,7 @@ function doClearHistory() {
   }
   clearArmed = false;
   const r = JSON.parse(AndroidBridge.clearHistory());
-  if (r.ok) { toast(t('cleared_ok')); loadHealth(); }
+  if (r.ok) { tabCacheTs.hist = 0; toast(t('cleared_ok')); loadHealth(); }
 }
 
 function startDashPolling() {
@@ -1588,6 +1971,10 @@ function startDashPolling() {
   }, 4000);
 }
 
+window.addEventListener('scroll', () => {
+  document.getElementById('fabTop').classList.toggle('show', window.scrollY > 380);
+}, { passive: true });
+
 window.addEventListener('DOMContentLoaded', () => {
   const now = Date.now();
   document.getElementById('hFrom').value = toInputLocal(now - 86400000);
@@ -1596,6 +1983,7 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('nTo').value = toInputLocal(now);
   applyI18n();
   loadDashboard(true);
+  loadInsights(true);
   startDashPolling();
 });
 </script>
