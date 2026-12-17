@@ -181,8 +181,32 @@ function getDevicesArray() {
   return Object.values(state.devices);
 }
 
+function currentApkVer() {
+  return (state && state.ota_apk && state.ota_apk.versionName) ? state.ota_apk.versionName : '1.4.1';
+}
+
+function renderDynamicVersionTexts() {
+  const apkV = currentApkVer();
+  const hubV = (state && state.app_version) || apkV;
+  const pill = document.getElementById('sbVerPill');
+  if (pill) pill.textContent = 'Hub v' + hubV;
+  const usbDesc = document.getElementById('usbDescTxt');
+  if (usbDesc) {
+    usbDesc.textContent = lang === 'en'
+      ? `Connect any Android phone via USB (with USB Debugging) to pull full network stats & push quota limits instantly — or install BatteryGuard v${apkV} APK in 1 click!`
+      : `وصّل أي موبايل بكابل USB (مع تفعيل USB Debugging) عشان تسحب استهلاكه فورًا وتبعت له حدود الباقة الجديدة في ثانية واحدة — أو تثبّت عليه تطبيق BatteryGuard v${apkV} بضغطة واحدة!`;
+  }
+  const devHdr = document.querySelector('[data-i18n="dev_title"]');
+  if (devHdr) {
+    devHdr.textContent = lang === 'en'
+      ? `About Developer — BatteryGuard Desktop Hub v${hubV}`
+      : `عن المطوّر — BatteryGuard Desktop Hub v${hubV}`;
+  }
+}
+
 function renderAll() {
   if (!state) return;
+  renderDynamicVersionTexts();
   const hub = state.hub || {};
   const ips = state.lan_ips || [];
   document.getElementById('sbPort').textContent = ':' + (hub.port || 47830);
@@ -978,7 +1002,7 @@ async function refreshUsbDevices() {
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
         <button class="btn primary sm" ${d.state!=='device'?'disabled':''} onclick="doUsbSync('${esc(d.serial)}')">${lang==='en'?'⚡ Pull Data Now (USB)':'⚡ سحب البيانات الآن عبر USB'}</button>
-        <button class="btn blue sm" ${(!r.apk_ready || d.state!=='device')?'disabled':''} onclick="doUsbInstall('${esc(d.serial)}')">${lang==='en'?'📲 Install v1.3 APK':'📲 تثبيت BatteryGuard v1.3'}</button>
+        <button class="btn blue sm" ${(!r.apk_ready || d.state!=='device')?'disabled':''} onclick="doUsbInstall('${esc(d.serial)}')">${lang==='en'?`📲 Install v${currentApkVer()} APK`:`📲 تثبيت BatteryGuard v${currentApkVer()}`}</button>
       </div>
     </div>`).join('');
 }
@@ -994,10 +1018,11 @@ async function doUsbSync(serial) {
 }
 
 async function doUsbInstall(serial) {
-  toast(lang === 'en' ? 'Installing BatteryGuard v1.3 APK...' : 'جاري تثبيت BatteryGuard v1.3 ومنح الصلاحيات...');
+  const v = currentApkVer();
+  toast(lang === 'en' ? `Installing BatteryGuard v${v} APK...` : `جاري تثبيت BatteryGuard v${v} ومنح الصلاحيات...`);
   const r = await bgHub.installApkToDevice(serial);
   if (r.ok) {
-    toast(lang === 'en' ? 'Installed & launched BatteryGuard v1.3 ✓' : 'تم تثبيت وتشغيل BatteryGuard v1.3 بنجاح ✓');
+    toast(lang === 'en' ? `Installed & launched BatteryGuard v${v} ✓` : `تم تثبيت وتشغيل BatteryGuard v${v} بنجاح ✓`);
   } else {
     toast('Install Error: ' + (r.error || ''));
   }

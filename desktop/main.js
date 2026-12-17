@@ -22,6 +22,7 @@ function getSnapshot() {
   const st = store.getState();
   return {
     ...st,
+    app_version: app.getVersion(),
     lan_ips: getLocalLanIps(),
     ota_apk: usbSync.getApkMeta(st.hub.custom_apk_path, st.hub.custom_apk_ver, st.hub.custom_apk_code)
   };
@@ -288,6 +289,11 @@ ipcMain.handle('ota-push', async (_, deviceId) => {
   const meta = usbSync.getApkMeta(st.hub.custom_apk_path, st.hub.custom_apk_ver, st.hub.custom_apk_code);
   if (!meta.available) return { ok: false, error: 'APK_NOT_FOUND' };
 
+  const ips = getLocalLanIps();
+  const primaryIp = ips.length ? ips[0].ip : '';
+  const port = st.hub.port || 47830;
+  const lanUrl = primaryIp ? `http://${primaryIp}:${port}` : '';
+
   const targets = deviceId
     ? [st.devices[deviceId]].filter(d => d && !d.is_pc)
     : Object.values(st.devices).filter(d => d && !d.is_pc);
@@ -298,6 +304,8 @@ ipcMain.handle('ota-push', async (_, deviceId) => {
     if (server) {
       server.pushUdpToDevice(dev, {
         type: 'APP_UPDATE',
+        force: true,
+        lan_url: lanUrl,
         versionName: meta.versionName,
         versionCode: meta.versionCode,
         sha256: meta.sha256,
@@ -307,6 +315,8 @@ ipcMain.handle('ota-push', async (_, deviceId) => {
     count++;
   }
   store._save();
+  // Also trigger immediate USB sync if a phone is plugged in via cable!
+  const sentUsb = await triggerUsbSyncAllConnected();
   pushStateToRenderer();
-  return { ok: true, count, versionName: meta.versionName, versionCode: meta.versionCode };
+  return { ok: true, count, sentUsb, versionName: meta.versionName, versionCode: meta.versionCode };
 });

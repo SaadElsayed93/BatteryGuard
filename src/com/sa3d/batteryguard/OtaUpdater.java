@@ -83,7 +83,7 @@ public class OtaUpdater {
                 availVer = "";
             }
 
-            boolean fileReady = apk.exists() && apk.length() > 15_000L && readyCode > curCode;
+            boolean fileReady = apk.exists() && apk.length() > 15_000L && (readyCode > curCode || sp.getBoolean("ota_force_ready", false));
             boolean hasUpdate = fileReady || (availCode > curCode);
 
             o.put("current_ver", curVer);
@@ -99,35 +99,49 @@ public class OtaUpdater {
     }
 
     /**
-     * Records update metadata advertised by Desktop Hub during regular sync;
-     * if newer than installed version, automatically pre-downloads in background!
+     * Records update metadata advertised by Desktop Hub during regular sync or manual push;
+     * when `force` is true (manual push button on Desktop), downloads & notifies even if versionCode == current!
      */
     public static void handleAdvertisedUpdate(Context ctx, JSONObject latestApk, boolean notifyUser) {
         if (latestApk == null || !latestApk.optBoolean("available", false)) return;
         int newCode = latestApk.optInt("versionCode", 0);
         String newVer = latestApk.optString("versionName", "");
         String newSha = latestApk.optString("sha256", "");
+        boolean force = latestApk.optBoolean("force", false);
+        String lanUrl = latestApk.optString("lan_url", "");
         int curCode = getCurrentVersionCode(ctx);
-        if (newCode <= curCode) return;
+        if (!force && newCode <= curCode) return;
 
         SharedPreferences sp = ctx.getSharedPreferences("bg_prefs", Context.MODE_PRIVATE);
-        sp.edit()
+        SharedPreferences.Editor ed = sp.edit()
             .putInt("ota_avail_code", newCode)
             .putString("ota_avail_ver", newVer)
-            .putString("ota_avail_sha", newSha)
-            .apply();
+            .putString("ota_avail_sha", newSha);
+        if (lanUrl != null && !lanUrl.isEmpty()) {
+            String safeUrl = LanSyncManager.normalizeLocalUrl(lanUrl);
+            if (safeUrl != null) ed.putString("sync_server_url", safeUrl);
+        }
+        ed.apply();
 
         // Already downloaded this exact SHA & code?
         File apk = new File(ctx.getCacheDir(), "update.apk");
-        if (apk.exists() && apk.length() > 15_000L
+        if (!force && apk.exists() && apk.length() > 15_000L
                 && sp.getInt("ota_ready_code", 0) == newCode
                 && (newSha.isEmpty() || newSha.equalsIgnoreCase(sp.getString("ota_ready_sha", "")))) {
             if (notifyUser) fireUpdateReadyNotification(ctx, newVer, newCode);
             return;
         }
 
-        // Pre-download automatically over local Wi-Fi!
-        downloadFromPairedHub(ctx, newVer, newCode, newSha, notifyUser);
+        // Pre-download automatically over local Wi-Fi (or loopback if via USB)!
+        boolean ok = downloadFromPairedHub(ctx, lanUrl, newVer, newCode, newSha, force, notifyUser);
+        if (!ok && notifyUser) {
+            // Still notify user so they know Desktop pushed an update (e.g. if PC firewall blocked port 47830)
+            sp.edit().putBoolean("ota_force_ready", false).apply();
+            LanSyncManager.fireRemoteAlertNotification(ctx,
+                "🚀 تحديث BatteryGuard (v" + newVer + ")",
+                "تعذر تحميل ملف التحديث من الديسكتوب — تأكد من فتح بورت 47830 في Windows Firewall على اللاب ثم اضغط فحص التحديثات.",
+                "ota-err-" + System.currentTimeMillis());
+        }
     }
 
     public static JSONObject checkAndDownloadNow(Context ctx) {
@@ -179,7 +193,7 @@ public class OtaUpdater {
                 out.put("up_to_date", true);
                 return out;
             }
-            boolean dlOk = downloadFromPairedHub(ctx, newVer, newCode, newSha, false);
+            boolean dlOk = downloadFromPairedHub(ctx, null, newVer, newCode, newSha, false, false);
             out.put("ok", dlOk);
             out.put("has_update", true);
             out.put("downloaded", dlOk);
@@ -194,11 +208,12 @@ public class OtaUpdater {
         }
     }
 
-    public static synchronized boolean downloadFromPairedHub(Context ctx, String verName, int verCode, String expectedSha, boolean showNotif) {
+    public static synchronized boolean downloadFromPairedHub(Context ctx, String overrideUrl, String verName, int verCode, String expectedSha, boolean force, boolean showNotif) {
         HttpURLConnection conn = null;
         try {
             SharedPreferences sp = ctx.getSharedPreferences("bg_prefs", Context.MODE_PRIVATE);
-            String baseUrl = LanSyncManager.normalizeLocalUrl(sp.getString("sync_server_url", ""));
+            String rawUrl = (overrideUrl != null && !overrideUrl.isEmpty()) ? overrideUrl : sp.getString("sync_server_url", "");
+            String baseUrl = LanSyncManager.normalizeLocalUrl(rawUrl);
             String token = sp.getString("sync_token", "");
             if (baseUrl == null || token.isEmpty()) return false;
 
@@ -242,6 +257,7 @@ public class OtaUpdater {
                 .putString("ota_ready_ver", verName != null ? verName : "")
                 .putString("ota_ready_sha", actualSha)
                 .putLong("ota_ready_size", total)
+                .putBoolean("ota_force_ready", force)
                 .apply();
 
             if (showNotif) {
@@ -318,6 +334,7 @@ public class OtaUpdater {
             install.setDataAndType(ApkFileProvider.UPDATE_URI, "application/vnd.android.package-archive");
             install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(install);
+            ctx.getSharedPreferences("bg_prefs", Context.MODE_PRIVATE).edit().putBoolean("ota_force_ready", false).apply();
             out.put("ok", true);
             return out;
         } catch (Exception e) {

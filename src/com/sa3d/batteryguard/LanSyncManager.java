@@ -433,6 +433,10 @@ public class LanSyncManager {
                     JSONObject latestApk = resp.optJSONObject("latest_apk");
                     boolean pushNotify = resp.optBoolean("pending_update_notify", false);
                     if (latestApk != null) {
+                        if (pushNotify) {
+                            latestApk.put("force", true);
+                            latestApk.put("lan_url", baseUrl);
+                        }
                         new Thread(() -> OtaUpdater.handleAdvertisedUpdate(ctx, latestApk, pushNotify)).start();
                     }
                 }

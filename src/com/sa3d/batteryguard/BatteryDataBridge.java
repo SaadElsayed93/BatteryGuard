@@ -59,7 +59,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class BatteryDataBridge {
-    private static final String APP_VER = "1.4";
+    private static final String APP_VER = "1.4.1";
 
     private final Context ctx;
     private final WebView webView;

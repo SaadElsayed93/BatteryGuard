@@ -16,7 +16,7 @@
         </svg>
       </div>
       <div style="min-width:0;">
-        <div class="sb-title">BatteryGuard <span class="ver-pill">Hub v1.4</span></div>
+        <div class="sb-title">BatteryGuard <span class="ver-pill" id="sbVerPill">Hub</span></div>
         <div class="sb-sub" data-i18n="sb_sub">مركز مراقبة إنترنت وبطارية الموبايلات</div>
       </div>
     </div>
@@ -242,9 +242,7 @@
               <span class="card-title" data-i18n="usb_title">🔌 السحب الفوري والتثبيت عبر كابل USB</span>
               <button class="btn sm blue" onclick="refreshUsbDevices()" data-i18n="usb_scan">تحديث أجهزة USB ↻</button>
             </div>
-            <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px;" data-i18n="usb_desc">
-              وصّل أي موبايل بكابل USB (مع تفعيل USB Debugging) عشان تسحب استهلاكه فورًا وتبعت له حدود الباقة الجديدة في ثانية واحدة — أو تثبّت عليه تطبيق BatteryGuard v1.3 بضغطة واحدة!
-            </div>
+            <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px;" id="usbDescTxt"></div>
             <div id="usbDevicesList"></div>
           </div>
         </div>
