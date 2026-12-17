@@ -15,7 +15,9 @@ import android.os.Process;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.text.SimpleDateFormat;
 import java.util.Calendar;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -124,20 +126,38 @@ public class QuotaHelper {
     }
 
     /**
-     * Computes exact VPN/Config vs Direct (No-VPN) network consumption for [startMs, endMs].
-     * On Android, all traffic tunneled through V2Ray/Karing/VPN is billed to the VPN app's UID.
+     * Computes REAL-TIME tracked VPN/Config vs Direct (No-VPN) consumption from SQLite `net_vpn_daily`,
+     * avoiding Android 10+ NetworkStatsManager `migrateTun()` misattribution!
+     * Historical bytes prior to real-time tracking are honestly reported under `untracked_total`
+     * (alongside `vpn_apps` overhead counters for visibility).
      */
     public static JSONObject queryVpnSplitStats(Context ctx, long startMs, long endMs) {
         JSONObject res = new JSONObject();
-        long vpnWifi = 0, vpnMob = 0, totWifi = 0, totMob = 0;
+        long vpnWifi = 0, vpnMob = 0, dirWifi = 0, dirMob = 0, vpnSec = 0, dirSec = 0;
+        long totWifi = 0, totMob = 0, vpnAppBytes = 0;
         Map<Integer, Long> perVpnUid = new HashMap<>();
         try {
+            SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            String startDay = df.format(new Date(startMs));
+            String endDay = df.format(new Date(endMs));
+
+            // 1. Read exact real-time tracked VPN vs Direct ledger from SQLite DB v3
+            BatteryDbHelper db = new BatteryDbHelper(ctx);
+            long[] tracked = db.queryNetVpnRange(startDay, endDay);
+            vpnWifi = tracked[0];
+            vpnMob = tracked[1];
+            dirWifi = tracked[2];
+            dirMob = tracked[3];
+            vpnSec = tracked[4];
+            dirSec = tracked[5];
+
+            // 2. Also read total device bytes & VPN app UID counters (for untracked delta + VPN app list)
             if (hasUsagePermission(ctx)) {
-                Set<Integer> vpnUids = getVpnAppUids(ctx);
                 long[] devTotals = queryTotalNetworkBytes(ctx, startMs, endMs);
                 totWifi = devTotals[0];
                 totMob = devTotals[1];
 
+                Set<Integer> vpnUids = getVpnAppUids(ctx);
                 NetworkStatsManager nsm = (NetworkStatsManager) ctx.getSystemService(Context.NETWORK_STATS_SERVICE);
                 if (nsm != null && !vpnUids.isEmpty()) {
                     for (int type : new int[]{ConnectivityManager.TYPE_WIFI, ConnectivityManager.TYPE_MOBILE}) {
@@ -149,8 +169,7 @@ public class QuotaHelper {
                                 int uid = b.getUid();
                                 if (vpnUids.contains(uid)) {
                                     long bytes = b.getRxBytes() + b.getTxBytes();
-                                    if (type == ConnectivityManager.TYPE_WIFI) vpnWifi += bytes;
-                                    else vpnMob += bytes;
+                                    vpnAppBytes += bytes;
                                     perVpnUid.put(uid, (perVpnUid.containsKey(uid) ? perVpnUid.get(uid) : 0L) + bytes);
                                 }
                             }
@@ -159,11 +178,10 @@ public class QuotaHelper {
                     }
                 }
             }
-            // Clamp in case of tiny rounding/window difference
-            if (vpnWifi > totWifi) totWifi = vpnWifi;
-            if (vpnMob > totMob) totMob = vpnMob;
-            long dirWifi = Math.max(0L, totWifi - vpnWifi);
-            long dirMob = Math.max(0L, totMob - vpnMob);
+
+            long trackedTot = vpnWifi + vpnMob + dirWifi + dirMob;
+            long grandTot = totWifi + totMob;
+            long untrackedTot = Math.max(0L, grandTot - trackedTot);
 
             JSONArray vpnApps = new JSONArray();
             for (Map.Entry<Integer, Long> e : perVpnUid.entrySet()) {
@@ -180,6 +198,12 @@ public class QuotaHelper {
             res.put("direct_mob", dirMob);
             res.put("vpn_total", vpnWifi + vpnMob);
             res.put("direct_total", dirWifi + dirMob);
+            res.put("tracked_total", trackedTot);
+            res.put("untracked_total", untrackedTot);
+            res.put("vpn_overhead_bytes", vpnAppBytes);
+            res.put("vpn_sec", vpnSec);
+            res.put("direct_sec", dirSec);
+            res.put("realtime_ledger", true);
             res.put("vpn_apps", vpnApps);
         } catch (Exception ignored) {}
         return res;

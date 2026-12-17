@@ -272,6 +272,20 @@ class PcMonitor {
         health_pct: 0,
         net_type: vpnActive ? 'WIFI+VPN' : 'WIFI'
       };
+      const appsByDay = {};
+      const dtNow = new Date();
+      let yVpn = 0, yDir = 0, yRx = 0, yTx = 0;
+      let w7Vpn = 0, w7Dir = 0, w7Rx = 0, w7Tx = 0;
+      for (let i = 13; i >= 0; i--) {
+        const dt = new Date(dtNow);
+        dt.setDate(dt.getDate() - i);
+        const dk = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        const r = dev.pc_daily[dk] || { rx: 0, tx: 0, vpn: 0, direct: 0 };
+        appsByDay[dk] = mkPcRows(r.vpn || 0, r.direct || 0, r.rx || 0, r.tx || 0).slice(0, 2);
+        if (i === 1) { yVpn = r.vpn || 0; yDir = r.direct || 0; yRx = r.rx || 0; yTx = r.tx || 0; }
+        if (i <= 6) { w7Vpn += r.vpn || 0; w7Dir += r.direct || 0; w7Rx += r.rx || 0; w7Tx += r.tx || 0; }
+      }
+
       dev.network = {
         vpn_active: vpnActive,
         vpn_adapter: activeVpnName,
@@ -302,7 +316,10 @@ class PcMonitor {
         },
         daily_7d: daily7,
         apps_today: mkPcRows(td.vpn, td.direct, td.rx, td.tx),
-        apps_month: mkPcRows(mVpn, mDir, mRx, mTx)
+        apps_yesterday: mkPcRows(yVpn, yDir, yRx, yTx).slice(0, 2),
+        apps_7d: mkPcRows(w7Vpn, w7Dir, w7Rx, w7Tx).slice(0, 2),
+        apps_month: mkPcRows(mVpn, mDir, mRx, mTx),
+        apps_by_day: appsByDay
       };
 
       const fired = this.store._evaluateAlerts(dev);

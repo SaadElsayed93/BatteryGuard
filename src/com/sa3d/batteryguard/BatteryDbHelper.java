@@ -11,7 +11,7 @@ import java.io.File;
 
 public class BatteryDbHelper extends SQLiteOpenHelper {
     private static final String DB_NAME = "batteryguard.db";
-    private static final int DB_VER = 2;
+    private static final int DB_VER = 3;
     private final Context appCtx;
 
     public BatteryDbHelper(Context ctx) {
@@ -48,6 +48,15 @@ public class BatteryDbHelper extends SQLiteOpenHelper {
             "peak_watts REAL NOT NULL," +
             "avg_temp REAL NOT NULL)");
         db.execSQL("CREATE INDEX idx_sessions_end ON charge_sessions(end_ts)");
+
+        db.execSQL("CREATE TABLE IF NOT EXISTS net_vpn_daily (" +
+            "day TEXT PRIMARY KEY," +
+            "vpn_wifi INTEGER NOT NULL DEFAULT 0," +
+            "vpn_mob INTEGER NOT NULL DEFAULT 0," +
+            "direct_wifi INTEGER NOT NULL DEFAULT 0," +
+            "direct_mob INTEGER NOT NULL DEFAULT 0," +
+            "vpn_sec INTEGER NOT NULL DEFAULT 0," +
+            "direct_sec INTEGER NOT NULL DEFAULT 0)");
     }
 
     @Override
@@ -57,6 +66,56 @@ public class BatteryDbHelper extends SQLiteOpenHelper {
             try { db.execSQL("ALTER TABLE samples ADD COLUMN elapsed_ms INTEGER NOT NULL DEFAULT 0"); } catch (Exception ignored) {}
             try { db.execSQL("CREATE INDEX IF NOT EXISTS idx_sessions_end ON charge_sessions(end_ts)"); } catch (Exception ignored) {}
         }
+        if (oldV < 3) {
+            try {
+                db.execSQL("CREATE TABLE IF NOT EXISTS net_vpn_daily (" +
+                    "day TEXT PRIMARY KEY," +
+                    "vpn_wifi INTEGER NOT NULL DEFAULT 0," +
+                    "vpn_mob INTEGER NOT NULL DEFAULT 0," +
+                    "direct_wifi INTEGER NOT NULL DEFAULT 0," +
+                    "direct_mob INTEGER NOT NULL DEFAULT 0," +
+                    "vpn_sec INTEGER NOT NULL DEFAULT 0," +
+                    "direct_sec INTEGER NOT NULL DEFAULT 0)");
+            } catch (Exception ignored) {}
+        }
+    }
+
+    public void addNetVpnDelta(String dayKey, boolean vpnOn, long wifiBytes, long mobBytes, long deltaSec) {
+        if (dayKey == null || (wifiBytes <= 0 && mobBytes <= 0 && deltaSec <= 0)) return;
+        try {
+            SQLiteDatabase db = getWritableDatabase();
+            db.execSQL("INSERT OR IGNORE INTO net_vpn_daily(day) VALUES(?)", new Object[]{dayKey});
+            if (vpnOn) {
+                db.execSQL(
+                    "UPDATE net_vpn_daily SET vpn_wifi = vpn_wifi + ?, vpn_mob = vpn_mob + ?, vpn_sec = vpn_sec + ? WHERE day = ?",
+                    new Object[]{Math.max(0L, wifiBytes), Math.max(0L, mobBytes), Math.max(0L, deltaSec), dayKey});
+            } else {
+                db.execSQL(
+                    "UPDATE net_vpn_daily SET direct_wifi = direct_wifi + ?, direct_mob = direct_mob + ?, direct_sec = direct_sec + ? WHERE day = ?",
+                    new Object[]{Math.max(0L, wifiBytes), Math.max(0L, mobBytes), Math.max(0L, deltaSec), dayKey});
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /**
+     * Returns [vpnWifi, vpnMob, directWifi, directMob, vpnSec, directSec] for day range [startDay .. endDay] inclusive.
+     */
+    public long[] queryNetVpnRange(String startDay, String endDay) {
+        long[] out = new long[6];
+        try {
+            SQLiteDatabase db = getReadableDatabase();
+            Cursor c = db.rawQuery(
+                "SELECT COALESCE(SUM(vpn_wifi),0), COALESCE(SUM(vpn_mob),0), " +
+                "COALESCE(SUM(direct_wifi),0), COALESCE(SUM(direct_mob),0), " +
+                "COALESCE(SUM(vpn_sec),0), COALESCE(SUM(direct_sec),0) " +
+                "FROM net_vpn_daily WHERE day >= ? AND day <= ?",
+                new String[]{startDay, endDay});
+            if (c.moveToFirst()) {
+                for (int i = 0; i < 6; i++) out[i] = c.getLong(i);
+            }
+            c.close();
+        } catch (Exception ignored) {}
+        return out;
     }
 
     public void insertSample(long ts, int level, int charging, int voltMv, int tempC10,

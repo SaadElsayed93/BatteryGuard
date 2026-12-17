@@ -523,6 +523,10 @@ public class LanSyncManager {
         todayObj.put("direct_mob", vpnToday.optLong("direct_mob", 0));
         todayObj.put("vpn_total", vpnToday.optLong("vpn_total", 0));
         todayObj.put("direct_total", vpnToday.optLong("direct_total", 0));
+        todayObj.put("untracked_total", vpnToday.optLong("untracked_total", 0));
+        todayObj.put("vpn_sec", vpnToday.optLong("vpn_sec", 0));
+        todayObj.put("direct_sec", vpnToday.optLong("direct_sec", 0));
+        todayObj.put("vpn_overhead_bytes", vpnToday.optLong("vpn_overhead_bytes", 0));
         net.put("today", todayObj);
 
         JSONObject monthObj = new JSONObject();
@@ -540,34 +544,54 @@ public class LanSyncManager {
         monthObj.put("direct_mob", vpnMonth.optLong("direct_mob", 0));
         monthObj.put("vpn_total", vpnMonth.optLong("vpn_total", 0));
         monthObj.put("direct_total", vpnMonth.optLong("direct_total", 0));
+        monthObj.put("untracked_total", vpnMonth.optLong("untracked_total", 0));
+        monthObj.put("vpn_sec", vpnMonth.optLong("vpn_sec", 0));
+        monthObj.put("direct_sec", vpnMonth.optLong("direct_sec", 0));
+        monthObj.put("vpn_overhead_bytes", vpnMonth.optLong("vpn_overhead_bytes", 0));
         monthObj.put("vpn_apps", vpnMonth.optJSONArray("vpn_apps"));
         net.put("month", monthObj);
 
-        // 3. Last 7 Days Daily Breakdown
+        // 3. Last 14 Days Daily Breakdown + Per-Day App Snapshots (enables Today / Yesterday / 7D / Month / Custom Date Range on Desktop!)
         JSONArray daily7 = new JSONArray();
+        JSONObject appsByDay = new JSONObject();
         SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
         Calendar cal = Calendar.getInstance();
         cal.set(Calendar.HOUR_OF_DAY, 0);
         cal.set(Calendar.MINUTE, 0);
         cal.set(Calendar.SECOND, 0);
         cal.set(Calendar.MILLISECOND, 0);
-        for (int i = 6; i >= 0; i--) {
+
+        // Build package map ONCE for fast multi-day queries
+        Map<Integer, String> uidPkg = new HashMap<>();
+        Map<String, String> labels = new HashMap<>();
+        buildPkgMaps(ctx, uidPkg, labels);
+
+        for (int i = 13; i >= 0; i--) {
             Calendar dCal = (Calendar) cal.clone();
             dCal.add(Calendar.DAY_OF_YEAR, -i);
             long ds = dCal.getTimeInMillis();
             long de = (i == 0) ? now : (ds + 86400_000L);
-            long[] dtot = QuotaHelper.queryTotalNetworkBytes(ctx, ds, de);
-            JSONObject dObj = new JSONObject();
-            dObj.put("date", df.format(new Date(ds)));
-            dObj.put("wifi", dtot[0]);
-            dObj.put("mobile", dtot[1]);
-            daily7.put(dObj);
+            String dateStr = df.format(new Date(ds));
+            if (i <= 6) {
+                long[] dtot = QuotaHelper.queryTotalNetworkBytes(ctx, ds, de);
+                JSONObject dObj = new JSONObject();
+                dObj.put("date", dateStr);
+                dObj.put("wifi", dtot[0]);
+                dObj.put("mobile", dtot[1]);
+                daily7.put(dObj);
+            }
+            appsByDay.put(dateStr, queryTopAppsNetCached(ctx, ds, de, 25, uidPkg, labels));
         }
         net.put("daily_7d", daily7);
 
-        // 4. Per-App Top 30 Consumption (Today & This Month)
-        net.put("apps_today", queryTopAppsNet(ctx, todayStart, now, 30));
-        net.put("apps_month", queryTopAppsNet(ctx, cycleStart, now, 30));
+        // 4. Per-App Consumption (Today, Yesterday, 7D, Month + 14-day per-day map)
+        long yestStart = todayStart - 86400_000L;
+        long d7Start = todayStart - 6L * 86400_000L;
+        net.put("apps_today", queryTopAppsNetCached(ctx, todayStart, now, 30, uidPkg, labels));
+        net.put("apps_yesterday", queryTopAppsNetCached(ctx, yestStart, todayStart - 1, 30, uidPkg, labels));
+        net.put("apps_7d", queryTopAppsNetCached(ctx, d7Start, now, 35, uidPkg, labels));
+        net.put("apps_month", queryTopAppsNetCached(ctx, cycleStart, now, 40, uidPkg, labels));
+        net.put("apps_by_day", appsByDay);
         root.put("network", net);
 
         // 5. Current Device Quota Settings
@@ -588,13 +612,9 @@ public class LanSyncManager {
         return root;
     }
 
-    private static JSONArray queryTopAppsNet(Context ctx, long startMs, long endMs, int maxApps) {
-        JSONArray arr = new JSONArray();
-        if (!QuotaHelper.hasUsagePermission(ctx)) return arr;
+    private static void buildPkgMaps(Context ctx, Map<Integer, String> uidPkg, Map<String, String> labels) {
         try {
             PackageManager pm = ctx.getPackageManager();
-            Map<Integer, String> uidPkg = new HashMap<>();
-            Map<String, String> labels = new HashMap<>();
             for (ApplicationInfo ai : pm.getInstalledApplications(PackageManager.GET_META_DATA)) {
                 boolean isSys = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0
                         && (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0;
@@ -604,7 +624,15 @@ public class LanSyncManager {
                     uidPkg.put(ai.uid, ai.packageName);
                 }
             }
+        } catch (Exception ignored) {}
+    }
 
+    private static JSONArray queryTopAppsNetCached(Context ctx, long startMs, long endMs, int maxApps,
+                                                   Map<Integer, String> uidPkg, Map<String, String> labels) {
+        JSONArray arr = new JSONArray();
+        if (!QuotaHelper.hasUsagePermission(ctx)) return arr;
+        try {
+            PackageManager pm = ctx.getPackageManager();
             NetworkStatsManager nsm = (NetworkStatsManager) ctx.getSystemService(Context.NETWORK_STATS_SERVICE);
             // [wRx, wTx, mRx, mTx, bg, fg]
             Map<Integer, long[]> stats = new HashMap<>();

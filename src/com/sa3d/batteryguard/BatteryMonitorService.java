@@ -16,6 +16,8 @@ import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.TrafficStats;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
@@ -25,7 +27,9 @@ import android.os.PowerManager;
 import android.os.Process;
 import android.os.SystemClock;
 
+import java.text.SimpleDateFormat;
 import java.util.Calendar;
+import java.util.Date;
 import java.util.Locale;
 
 public class BatteryMonitorService extends Service {
@@ -52,6 +56,88 @@ public class BatteryMonitorService extends Service {
     private long lastTempAlertTs = 0;
     private long lastQuotaCheckTs = 0;
     private long lastAutoSyncAttemptTs = 0;
+
+    // Real-time VPN vs Direct traffic ledger state
+    private volatile boolean currentVpnState = false;
+    private long lastTrafficSampleTs = 0;
+    private long prevTotalBytes = -1;
+    private long prevMobBytes = -1;
+    private ConnectivityManager.NetworkCallback vpnCallback = null;
+
+    private final Runnable vpnTrafficTick = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                flushVpnTrafficDelta(currentVpnState);
+                currentVpnState = isVpnActive(BatteryMonitorService.this);
+            } catch (Exception ignored) {}
+            handler.postDelayed(this, 60_000L);
+        }
+    };
+
+    private synchronized void flushVpnTrafficDelta(boolean wasVpnActive) {
+        try {
+            long now = System.currentTimeMillis();
+            long totRx = TrafficStats.getTotalRxBytes();
+            long totTx = TrafficStats.getTotalTxBytes();
+            long mobRx = TrafficStats.getMobileRxBytes();
+            long mobTx = TrafficStats.getMobileTxBytes();
+            if (totRx == TrafficStats.UNSUPPORTED || totTx == TrafficStats.UNSUPPORTED) return;
+            long curTot = Math.max(0L, totRx) + Math.max(0L, totTx);
+            long curMob = (mobRx != TrafficStats.UNSUPPORTED && mobTx != TrafficStats.UNSUPPORTED)
+                    ? (Math.max(0L, mobRx) + Math.max(0L, mobTx)) : 0L;
+
+            if (prevTotalBytes >= 0 && lastTrafficSampleTs > 0 && now > lastTrafficSampleTs) {
+                long dSec = Math.min(3600L, Math.max(1L, (now - lastTrafficSampleTs) / 1000L));
+                long dTot = (curTot >= prevTotalBytes) ? (curTot - prevTotalBytes) : 0L;
+                long dMob = (curMob >= prevMobBytes) ? (curMob - prevMobBytes) : 0L;
+                // Guard against counter glitches (> 4 GB in 60s)
+                if (dTot > 4L * 1073741824L) dTot = 0L;
+                if (dMob > dTot) dMob = dTot;
+                long dWifi = Math.max(0L, dTot - dMob);
+
+                // If active network is clearly MOBILE and dMob==0 due to OEM TrafficStats quirk, attribute to mobile
+                String nt = readNetType(this);
+                if ("MOBILE".equals(nt) && dMob == 0 && dWifi > 0) {
+                    dMob = dWifi;
+                    dWifi = 0L;
+                }
+
+                String dayKey = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date(now));
+                db.addNetVpnDelta(dayKey, wasVpnActive, dWifi, dMob, dSec);
+            }
+            prevTotalBytes = curTot;
+            prevMobBytes = curMob;
+            lastTrafficSampleTs = now;
+        } catch (Exception ignored) {}
+    }
+
+    private void registerVpnCallback() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            currentVpnState = isVpnActive(this);
+            flushVpnTrafficDelta(currentVpnState);
+            NetworkRequest req = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build();
+            vpnCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    flushVpnTrafficDelta(false);
+                    currentVpnState = true;
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    flushVpnTrafficDelta(true);
+                    currentVpnState = isVpnActive(BatteryMonitorService.this);
+                }
+            };
+            cm.registerNetworkCallback(req, vpnCallback);
+        } catch (Exception ignored) {}
+    }
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
@@ -131,8 +217,10 @@ public class BatteryMonitorService extends Service {
 
         Intent sticky = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (sticky != null) handleBatteryUpdate(sticky, true);
+        registerVpnCallback();
         handler.postDelayed(periodicTick, 10 * 60 * 1000L);
         handler.postDelayed(lanSyncTick, 4_000L);
+        handler.postDelayed(vpnTrafficTick, 60_000L);
     }
 
     @Override
@@ -144,10 +232,18 @@ public class BatteryMonitorService extends Service {
     @Override
     public void onDestroy() {
         isRunning = false;
+        try { flushVpnTrafficDelta(currentVpnState); } catch (Exception ignored) {}
+        if (vpnCallback != null) {
+            try {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+                if (cm != null) cm.unregisterNetworkCallback(vpnCallback);
+            } catch (Exception ignored) {}
+        }
         try { unregisterReceiver(receiver); } catch (Exception ignored) {}
         if (handler != null) {
             handler.removeCallbacks(periodicTick);
             handler.removeCallbacks(lanSyncTick);
+            handler.removeCallbacks(vpnTrafficTick);
         }
         super.onDestroy();
     }

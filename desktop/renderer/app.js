@@ -2,7 +2,9 @@ let state = null;
 let currentView = 'overview';
 let selectedDeviceId = null;
 let lbSort = 'month_wifi';
-let devAppPeriod = 'month';
+let devAppPeriod = 'today';
+let devAppFrom = '';
+let devAppTo = '';
 let devAppSort = 'total';
 let devAppSearch = '';
 let lang = 'ar';
@@ -509,11 +511,50 @@ function renderDeviceInspector() {
     </div>`;
   };
 
-  // Apps list
-  const rawApps = devAppPeriod === 'today' ? (net.apps_today || []) : (net.apps_month || []);
+  // Apps list (supports Today, Yesterday, 7D, Month, and Custom Date Range aggregated from apps_by_day!)
+  const byDay = net.apps_by_day || {};
+  const availDates = Object.keys(byDay).sort();
+  if (!devAppFrom && availDates.length) devAppFrom = availDates[Math.max(0, availDates.length - 3)];
+  if (!devAppTo && availDates.length) devAppTo = availDates[availDates.length - 1];
+
+  let rawApps = [];
+  if (devAppPeriod === 'today') {
+    rawApps = net.apps_today || [];
+  } else if (devAppPeriod === 'yesterday') {
+    rawApps = net.apps_yesterday || (availDates.length >= 2 ? byDay[availDates[availDates.length - 2]] : []) || [];
+  } else if (devAppPeriod === '7d') {
+    rawApps = net.apps_7d || [];
+  } else if (devAppPeriod === 'custom') {
+    const agg = {};
+    const fDate = devAppFrom || (availDates[0] || '');
+    const tDate = devAppTo || (availDates[availDates.length - 1] || '');
+    for (const [dk, list] of Object.entries(byDay)) {
+      if (fDate && dk < fDate) continue;
+      if (tDate && dk > tDate) continue;
+      for (const a of (list || [])) {
+        const key = a.pkg || a.name;
+        if (!agg[key]) {
+          agg[key] = { pkg: a.pkg, name: a.name, wifi: 0, mobile: 0, rx: 0, tx: 0, bg: 0, fg: 0, total: 0 };
+        }
+        agg[key].wifi += a.wifi || 0;
+        agg[key].mobile += a.mobile || 0;
+        agg[key].rx += a.rx || 0;
+        agg[key].tx += a.tx || 0;
+        agg[key].bg += a.bg || 0;
+        agg[key].fg += a.fg || 0;
+        agg[key].total += a.total || 0;
+      }
+    }
+    rawApps = Object.values(agg);
+  } else {
+    rawApps = net.apps_month || [];
+  }
+
   const q = devAppSearch.trim().toLowerCase();
   let apps = rawApps.filter(a => !q || (a.name || '').toLowerCase().includes(q) || (a.pkg || '').toLowerCase().includes(q));
   apps = [...apps].sort((a, x) => (x[devAppSort] || 0) - (a[devAppSort] || 0));
+  const periodWifiSum = apps.reduce((s, a) => s + (a.wifi || 0), 0);
+  const periodMobSum = apps.reduce((s, a) => s + (a.mobile || 0), 0);
 
   const appsRowsHtml = !apps.length
     ? `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px;">${lang==='en'?'No app network data synced for this period.':'لا توجد بيانات تطبيقات لهذه الفترة.'}</td></tr>`
@@ -579,28 +620,36 @@ function renderDeviceInspector() {
       </div>
       <div class="grid4" style="margin-bottom:10px;">
         <div class="kpi" style="background:var(--card2);border-color:rgba(167,139,250,0.3);">
-          <div class="kpi-lbl" style="color:#C4B5FD;">🔒 ${lang==='en'?'Config / VPN (Month)':'الكونفيج (الشهر)'}</div>
+          <div class="kpi-lbl" style="color:#C4B5FD;">🔒 ${lang==='en'?'Config ON (Month)':'أثناء الكونفيج (الشهر)'}</div>
           <div class="kpi-val" style="font-size:18px;color:#A78BFA;">${fmtBytes(mo.vpn_total)}</div>
-          <div class="kpi-sub">${Math.round(((mo.vpn_total||0)*100)/Math.max(1,(mo.vpn_total||0)+(mo.direct_total||0)))}%</div>
+          <div class="kpi-sub">${(mo.vpn_total||0)+(mo.direct_total||0) > 0 ? Math.round(((mo.vpn_total||0)*100)/((mo.vpn_total||0)+(mo.direct_total||0))) + '%' : '--'}${mo.vpn_sec ? (' • ' + Math.round(mo.vpn_sec/60) + (lang==='en'?'m':'د')) : ''}</div>
         </div>
         <div class="kpi" style="background:var(--card2);border-color:rgba(56,189,248,0.28);">
-          <div class="kpi-lbl" style="color:#7DD3FC;">🌐 ${lang==='en'?'Direct (Month)':'النت العادي (الشهر)'}</div>
+          <div class="kpi-lbl" style="color:#7DD3FC;">🌐 ${lang==='en'?'Config OFF / Direct (Month)':'بدون كونفيج (الشهر)'}</div>
           <div class="kpi-val" style="font-size:18px;color:#38BDF8;">${fmtBytes(mo.direct_total)}</div>
-          <div class="kpi-sub">${Math.round(((mo.direct_total||0)*100)/Math.max(1,(mo.vpn_total||0)+(mo.direct_total||0)))}%</div>
+          <div class="kpi-sub">${(mo.vpn_total||0)+(mo.direct_total||0) > 0 ? Math.round(((mo.direct_total||0)*100)/((mo.vpn_total||0)+(mo.direct_total||0))) + '%' : '--'}${mo.direct_sec ? (' • ' + Math.round(mo.direct_sec/60) + (lang==='en'?'m':'د')) : ''}</div>
         </div>
         <div class="kpi" style="background:var(--card2);">
-          <div class="kpi-lbl" style="color:#C4B5FD;">🔒 ${lang==='en'?'Config / VPN (Today)':'الكونفيج (اليوم)'}</div>
+          <div class="kpi-lbl" style="color:#C4B5FD;">🔒 ${lang==='en'?'Config ON (Today)':'الكونفيج اليوم (تتبع فعلي)'}</div>
           <div class="kpi-val" style="font-size:18px;color:#C4B5FD;">${fmtBytes(td.vpn_total)}</div>
+          <div class="kpi-sub">${td.vpn_sec ? (Math.round(td.vpn_sec/60) + (lang==='en'?'m active':' د تشغيل')) : (lang==='en'?'Live tracking active':'التتبع اللحظي نشط')}</div>
         </div>
         <div class="kpi" style="background:var(--card2);">
-          <div class="kpi-lbl" style="color:#7DD3FC;">🌐 ${lang==='en'?'Direct (Today)':'العادي (اليوم)'}</div>
+          <div class="kpi-lbl" style="color:#7DD3FC;">🌐 ${lang==='en'?'Config OFF (Today)':'بدون كونفيج اليوم'}</div>
           <div class="kpi-val" style="font-size:18px;color:#7DD3FC;">${fmtBytes(td.direct_total)}</div>
+          <div class="kpi-sub">${td.direct_sec ? (Math.round(td.direct_sec/60) + (lang==='en'?'m direct':' د مباشر')) : ''}</div>
         </div>
       </div>
       <div class="stack-bar" style="height:10px;">
-        <div class="stack-seg" style="width:${Math.round(((mo.vpn_total||0)*100)/Math.max(1,(mo.vpn_total||0)+(mo.direct_total||0)))}%;background:#A78BFA;"></div>
-        <div class="stack-seg" style="width:${Math.round(((mo.direct_total||0)*100)/Math.max(1,(mo.vpn_total||0)+(mo.direct_total||0)))}%;background:#38BDF8;"></div>
+        <div class="stack-seg" style="width:${(mo.vpn_total||0)+(mo.direct_total||0)>0 ? Math.round(((mo.vpn_total||0)*100)/((mo.vpn_total||0)+(mo.direct_total||0))) : 0}%;background:#A78BFA;"></div>
+        <div class="stack-seg" style="width:${(mo.vpn_total||0)+(mo.direct_total||0)>0 ? Math.round(((mo.direct_total||0)*100)/((mo.vpn_total||0)+(mo.direct_total||0))) : 0}%;background:#38BDF8;"></div>
       </div>
+      ${(!d.is_pc && (mo.untracked_total || 0) > 1048576) ? `
+        <div style="margin-top:9px;padding:8px 11px;border-radius:10px;background:rgba(148,163,184,0.08);font-size:11.5px;color:var(--muted);">
+          📦 ${lang==='en'?'Historical data prior to v1.3 live VPN ledger (Android merges past VPN app traffic via migrateTun):':'استهلاك سابق قبل بدء التتبع اللحظي (أندرويد بيدمج الاستهلاك القديم قبل التثبيت):'}
+          <strong class="num" style="color:var(--text);">${fmtBytes(mo.untracked_total)}</strong>
+          ${(mo.vpn_apps && mo.vpn_apps.length) ? ` • <span style="color:#C4B5FD;">VPN Apps: ${mo.vpn_apps.map(a => esc(a.name)+' ('+fmtBytes(a.bytes)+')').join(', ')}</span>` : ''}
+        </div>` : ''}
     </div>
 
     <!-- NETWORK & BATTERY KPIS -->
@@ -708,15 +757,19 @@ function renderDeviceInspector() {
     <div class="card">
       <div class="card-hdr">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <span class="card-title">📲 ${lang==='en'?'Full Per-App Network Consumption':'تفاصيل استهلاك كل التطبيقات على هذا الموبايل'}</span>
+          <span class="card-title">📲 ${lang==='en'?'Full Per-App Network Consumption':'تفاصيل استهلاك كل التطبيقات على هذا الجهاز'}</span>
           <div class="chip-row">
-            <button class="chip ${devAppPeriod==='month'?'active':''}" onclick="devAppPeriod='month';renderDeviceInspector()">${lang==='en'?'This Month':'هذا الشهر'}</button>
             <button class="chip ${devAppPeriod==='today'?'active':''}" onclick="devAppPeriod='today';renderDeviceInspector()">${lang==='en'?'Today':'اليوم'}</button>
+            <button class="chip ${devAppPeriod==='yesterday'?'active':''}" onclick="devAppPeriod='yesterday';renderDeviceInspector()">${lang==='en'?'Yesterday':'أمس'}</button>
+            <button class="chip ${devAppPeriod==='7d'?'active':''}" onclick="devAppPeriod='7d';renderDeviceInspector()">${lang==='en'?'Last 7 Days':'آخر 7 أيام'}</button>
+            <button class="chip ${devAppPeriod==='month'?'active':''}" onclick="devAppPeriod='month';renderDeviceInspector()">${lang==='en'?'This Month':'هذا الشهر'}</button>
+            <button class="chip ${devAppPeriod==='custom'?'active':''}" onclick="devAppPeriod='custom';renderDeviceInspector()">📅 ${lang==='en'?'Custom Range':'فترة مخصصة'}</button>
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <input type="text" value="${esc(devAppSearch)}" placeholder="${lang==='en'?'Search app...':'ابحث عن تطبيق...'}" style="width:180px;" oninput="devAppSearch=this.value;renderDeviceInspector()">
-          <select style="width:140px;" onchange="devAppSort=this.value;renderDeviceInspector()">
+          <span class="badge blue num">Wi-Fi: ${fmtBytes(periodWifiSum)} • ${lang==='en'?'Mob':'داتا'}: ${fmtBytes(periodMobSum)}</span>
+          <input type="text" value="${esc(devAppSearch)}" placeholder="${lang==='en'?'Search app...':'ابحث عن تطبيق...'}" style="width:170px;" oninput="devAppSearch=this.value;renderDeviceInspector()">
+          <select style="width:135px;" onchange="devAppSort=this.value;renderDeviceInspector()">
             <option value="total" ${devAppSort==='total'?'selected':''}>${lang==='en'?'Sort: Total':'ترتيب: الإجمالي'}</option>
             <option value="wifi" ${devAppSort==='wifi'?'selected':''}>Wi-Fi</option>
             <option value="mobile" ${devAppSort==='mobile'?'selected':''}>${lang==='en'?'Mobile':'داتا'}</option>
@@ -725,6 +778,14 @@ function renderDeviceInspector() {
           </select>
         </div>
       </div>
+      ${devAppPeriod === 'custom' ? `
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--card2);padding:10px 12px;border-radius:11px;margin-bottom:12px;">
+          <span style="font-size:12px;font-weight:700;color:var(--muted);">${lang==='en'?'From:':'من تاريخ:'}</span>
+          <input type="date" value="${esc(devAppFrom)}" min="${esc(availDates[0]||'')}" max="${esc(availDates[availDates.length-1]||'')}" style="width:160px;background:#0B0F17;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 8px;" onchange="devAppFrom=this.value;renderDeviceInspector()">
+          <span style="font-size:12px;font-weight:700;color:var(--muted);">${lang==='en'?'To:':'إلى تاريخ:'}</span>
+          <input type="date" value="${esc(devAppTo)}" min="${esc(availDates[0]||'')}" max="${esc(availDates[availDates.length-1]||'')}" style="width:160px;background:#0B0F17;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 8px;" onchange="devAppTo=this.value;renderDeviceInspector()">
+          <span style="font-size:11px;color:var(--muted);">${lang==='en'?`Available: last ${availDates.length} days`:`المتاح: آخر ${availDates.length} يوم`}</span>
+        </div>` : ''}
       <div style="overflow-x:auto;">
         <table class="app-table">
           <thead>

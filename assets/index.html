@@ -2035,22 +2035,33 @@ function renderVpnSplitCard(d) {
   const vs = d.vpn_split || {};
   const vpnTot = vs.vpn_total || 0;
   const dirTot = vs.direct_total || 0;
-  const all = Math.max(1, vpnTot + dirTot);
-  const vPct = Math.round((vpnTot * 100) / all);
-  const dPct = 100 - vPct;
+  const untracked = vs.untracked_total || 0;
+  const tracked = vpnTot + dirTot;
+  const all = Math.max(1, tracked);
+  const vPct = tracked > 0 ? Math.round((vpnTot * 100) / all) : 0;
+  const dPct = tracked > 0 ? (100 - vPct) : 0;
+  const vDur = vs.vpn_sec ? (' • ' + fmtMins(vs.vpn_sec / 60)) : '';
+  const dDur = vs.direct_sec ? (' • ' + fmtMins(vs.direct_sec / 60)) : '';
   const apps = (vs.vpn_apps || []).map(a => `${esc(a.name)}: ${fmtBytes(a.bytes)}`).join(' • ');
+
+  const untrackedNote = untracked > 1048576
+    ? `<div style="font-size:10.5px;color:var(--muted);margin-top:6px;padding:6px 8px;border-radius:8px;background:rgba(148,163,184,0.08);">
+        📦 ${lang==='en'?'Pre-tracking history (before live VPN ledger started):':'استهلاك سابق (قبل بدء التتبع اللحظي للكونفيج):'} <strong style="color:var(--text);direction:ltr;display:inline-block;">${fmtBytes(untracked)}</strong>
+        ${apps ? `<div style="color:#C4B5FD;margin-top:2px;">VPN Apps Overhead: ${apps}</div>` : ''}
+      </div>`
+    : (apps ? `<div style="font-size:10.5px;color:#C4B5FD;margin-top:5px;">${apps}</div>` : '');
 
   document.getElementById('vpnSplitBody').innerHTML = `
     <div class="grid2" style="margin-bottom:8px;">
       <div style="background:var(--card2);padding:9px 10px;border-radius:11px;border:1px solid rgba(167,139,250,0.28);">
-        <div class="stat-lbl" style="color:#C4B5FD;font-weight:700;">🔒 ${lang==='en'?'With Config / VPN':'أثناء الكونفيج (VPN)'}</div>
+        <div class="stat-lbl" style="color:#C4B5FD;font-weight:700;">🔒 ${lang==='en'?'Config ON (Live Ledger)':'أثناء الكونفيج (تتبع فعلي)'}</div>
         <div class="stat-val" style="font-size:15.5px;color:#A78BFA;">${fmtBytes(vpnTot)}</div>
-        <div class="stat-sub" style="direction:ltr;">Wi-Fi: ${fmtBytes(vs.vpn_wifi)} • ${t('data_net')}: ${fmtBytes(vs.vpn_mob)}</div>
+        <div class="stat-sub" style="direction:ltr;">Wi-Fi: ${fmtBytes(vs.vpn_wifi)} • ${t('data_net')}: ${fmtBytes(vs.vpn_mob)}${vDur}</div>
       </div>
       <div style="background:var(--card2);padding:9px 10px;border-radius:11px;border:1px solid rgba(56,189,248,0.24);">
-        <div class="stat-lbl" style="color:#7DD3FC;font-weight:700;">🌐 ${lang==='en'?'Direct (VPN Off)':'بدون كونفيج (مباشر)'}</div>
+        <div class="stat-lbl" style="color:#7DD3FC;font-weight:700;">🌐 ${lang==='en'?'Config OFF (Direct)':'بدون كونفيج (تتبع فعلي)'}</div>
         <div class="stat-val" style="font-size:15.5px;color:#38BDF8;">${fmtBytes(dirTot)}</div>
-        <div class="stat-sub" style="direction:ltr;">Wi-Fi: ${fmtBytes(vs.direct_wifi)} • ${t('data_net')}: ${fmtBytes(vs.direct_mob)}</div>
+        <div class="stat-sub" style="direction:ltr;">Wi-Fi: ${fmtBytes(vs.direct_wifi)} • ${t('data_net')}: ${fmtBytes(vs.direct_mob)}${dDur}</div>
       </div>
     </div>
     <div style="height:8px;border-radius:99px;overflow:hidden;display:flex;background:rgba(148,163,184,0.14);">
@@ -2061,7 +2072,7 @@ function renderVpnSplitCard(d) {
       <span>🔒 VPN: ${vPct}%</span>
       <span>🌐 ${lang==='en'?'Direct':'عادي'}: ${dPct}%</span>
     </div>
-    ${apps ? `<div style="font-size:10.5px;color:#C4B5FD;margin-top:5px;">${apps}</div>` : ''}`;
+    ${untrackedNote}`;
 }
 
 function renderQuotaBars(d) {
