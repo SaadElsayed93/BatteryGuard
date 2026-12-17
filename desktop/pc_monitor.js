@@ -1,5 +1,6 @@
 const { execFile } = require('child_process');
 const os = require('os');
+const { PcDeepMonitor } = require('./pc_deep_monitor');
 
 const VPN_RE = /(karing|v2ray|xray|sing-box|singbox|wintun|clash|nekobox|hiddify|wireguard|openvpn|tap-windows|\btun\b|tunnel|vpn|outline|warp|psiphon)/i;
 const IGNORE_VIRT_RE = /(hyper-v|vethernet|wsl|vmware|virtualbox|vbox|docker|loopback|teredo|isatap)/i;
@@ -62,15 +63,18 @@ class PcMonitor {
     this.prevCounters = null; // Map<adapterName, { rx, tx }>
     this.timer = null;
     this.busy = false;
+    this.deep = new PcDeepMonitor(this.store, this.deviceId, () => this.onUpdated([]));
   }
 
   start() {
     this.ensurePcDevice();
+    this.deep.start();
     this.pollOnce();
     this.timer = setInterval(() => this.pollOnce(), 15000);
   }
 
   stop() {
+    if (this.deep) this.deep.stop();
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
@@ -321,6 +325,12 @@ class PcMonitor {
         apps_month: mkPcRows(mVpn, mDir, mRx, mTx),
         apps_by_day: appsByDay
       };
+
+      // Deep per-app & per-website attribution (ETW exact mode if elevated probe is active, else basic TCP fallback)
+      if (this.deep) {
+        await this.deep.attributeBasicDelta(dev, addRx, addTx);
+        this.deep.attachNetworkFields(dev, mkPcRows(td.vpn, td.direct, td.rx, td.tx));
+      }
 
       this.store._syncDeviceDailyLedger(dev);
       const fired = this.store._evaluateAlerts(dev);

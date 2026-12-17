@@ -4,10 +4,10 @@
 
 منظومة **BatteryGuard** المتكاملة لمراقبة البطارية واستهلاك الإنترنت والباقات لجميع أجهزة البيت:
 - 📱 **تطبيق الأندرويد (`v1.4.1` — `~118 KB` فقط بدون Gradle):** يراقب البطارية وصحتها، واستهلاك التطبيقات، واستهلاك الإنترنت (**Wi-Fi و Mobile Data**) مع تتبع لحظي حقيقي لاستهلاك **الكونفيج (`Karing / V2Ray / VPN`) vs النت العادي**، وويدجتات OLED للشاشة الرئيسية، ومقارنة الأيام ودورات الشحن، وتحديث لاسلكي تلقائي (LAN OTA).
-- 💻 **تطبيق الديسكتوب المستقل (`Desktop Hub v1.5.1` — Electron + مثبّت Windows `.exe`):** يربط كل موبايلات البيت على الواي فاي المحلي أو كابل USB + يراقب استهلاك اللاب/الكمبيوتر نفسه، مع **إدارة الباقات المزدوجة** (باقة النت العادي + باقة الكونفيج بتواريخ شحن منفصلة وضبط فوري للمتبقي من موقع الشركة)، وترتيب أكثر جهاز استهلاكًا، ومراجعة استهلاك كل تطبيق بالتاريخ، والتحكم عن بُعد في حدود النت وإرسال تحذيرات فورية لشاشات الموبايلات!
+- 💻 **تطبيق الديسكتوب المستقل (`Desktop Hub v1.6.0` — Electron + مثبّت Windows `.exe`):** يربط كل موبايلات البيت على الواي فاي المحلي أو كابل USB + **رصد عميق لاستهلاك اللاب نفسه بالبايت لكل برنامج ولعبة وموقع (`YouTube / Facebook / TikTok / Steam / ألعاب`) وتصنيف** عبر Windows ETW الأصلي (حتى مع تشغيل الكونفيج `Karing`), مع **إدارة الباقات المزدوجة** (النت العادي + الكونفيج بتواريخ شحن منفصلة وضبط فوري للمتبقي من موقع الشركة)، وفلاتر **آخر ساعة / ساعتين / 6 ساعات / 12 ساعة / اليوم / أمس / 7 أيام / مخصص**، والتحكم عن بُعد في حدود النت وإرسال تحذيرات فورية لشاشات الموبايلات!
 
 ![Android Version](https://img.shields.io/badge/Android%20APK-v1.4.1%20(~118%20KB)-10B981?logo=android&logoColor=white)
-![Desktop Hub](https://img.shields.io/badge/Desktop%20Hub-v1.5.1%20(Windows%20.exe)-38BDF8?logo=electron&logoColor=white)
+![Desktop Hub](https://img.shields.io/badge/Desktop%20Hub-v1.6.0%20(Windows%20.exe)-38BDF8?logo=electron&logoColor=white)
 ![Android API](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--34)-3DDC84)
 ![Privacy](https://img.shields.io/badge/Privacy-100%25%20Local%20LAN%20Only%20(No%20Cloud)-A78BFA)
 ![License](https://img.shields.io/badge/License-MIT-F59E0B)
@@ -16,11 +16,12 @@
 
 ## ✨ Highlights / أبرز المميزات
 
-### 💻 BatteryGuard Desktop Hub (`v1.5.1` — Windows Electron App)
-- **📦 Dual Package Manager (إدارة الباقات المزدوجة):** Track **Direct Home Internet** and **VPN/Config (`Karing / V2Ray`)** packages independently with separate **Recharge Dates**, **Package Sizes (GB)**, **Validity Days**, **Daily Burn Rate**, and **Grand Total Remaining GB**.
+### 💻 BatteryGuard Desktop Hub (`v1.6.0` — Windows Electron App)
+- **🔬 PC Deep Traffic Monitor — Every MB by App, Website & Category (NEW in v1.6.0):** Native zero-dependency Windows ETW probe (`Microsoft-Windows-Kernel-Network` + `Microsoft-Windows-DNS-Client`, ~35 KB `bg_net_probe.exe`) tracks **exact byte-level RX/TX for every Windows program & game** (`Chrome`, `Discord`, `Telegram`, `Steam`, `GameLoop/PUBG`, `VALORANT`, `IDM`, etc.), **every website/domain** (`youtube.com`, `facebook.com`, `tiktok.com`, `instagram.com`, `steampowered.com`, `chatgpt.com` — even resolving **Karing TUN Fake-IPs**!), and **7 visual categories** (`🎬 Video`, `📱 Social`, `🎮 Games`, `💬 Chat`, `📥 Downloads`, `🤖 AI/Dev`, `🌐 Browsing`), with optional 1-click Windows Auto-Start!
+- **📦 Dual Package Manager (إدارة الباقات المزدوجة):** Track **Direct Home Internet** and **VPN/Config (`Karing / V2Ray`)** packages independently with separate **Recharge Dates**, **Package Sizes (GB)**, **Validity Days**, **Daily Burn Rate**, **Android `tun0+wlan0` double-count deduplication**, and **Grand Total Remaining GB**.
 - **🎯 Instant ISP Balance Calibration (ضبط المتبقي من موقع الشركة):** Type the exact remaining GB shown on your ISP/Config website right now — Desktop Hub auto-calibrates and subtracts live consumption across the PC + all family phones in real time!
 - **🖥️ Built-in Windows PC / Laptop Self-Monitor:** Tracks your own Windows PC's Wi-Fi/Ethernet and **VPN TUN adapters** (`Karing TUN`, `V2Ray`, `Wintun`, `WireGuard`, etc.) + laptop battery, right alongside all linked phones in the Leaderboard & Household Quota!
-- **🏆 Multi-Phone Leaderboard & Per-App Date Filters:** Name every device + assign an **Owner Name**, rank top consumers, and inspect any phone's complete per-app usage across **Today**, **Yesterday**, **Last 7 Days**, **This Month**, or any **Custom Date Range** (14-day per-day snapshots).
+- **🏆 Multi-Phone Leaderboard & Rolling Hourly + Date Filters:** Name every device + assign an **Owner Name**, rank top consumers, and inspect any device's complete per-app (and PC per-website/category) usage across **1h**, **2h**, **6h**, **12h**, **Today**, **Yesterday**, **Last 7 Days**, **This Month**, or any **Custom Date Range**.
 - **⚙️ Remote 4-Tier Quota Control & Instant `<1s` Push Warnings:** Toggle & push **Daily/Monthly Wi-Fi & Mobile limits** + send custom **Heads-Up Warning Notifications** directly to any phone screen in `< 1 second` over local Wi-Fi UDP (`:47832`) or USB!
 - **🔗 Zero-Touch Home Auto-Link + USB ADB Sync & Installer:** Smart subnet matching across **2.4 GHz / 5 GHz / Ethernet LAN** (automatically ignores VPN/virtual adapters), **DHCP Auto-Reconnect**, optional 1-switch **Zero-Touch Auto-Link** (no PIN/IP typing), 1-click **Windows Firewall** helper, plus instant **USB ADB Sync & 1-Click APK Installer**.
 - **🚀 Local Wi-Fi LAN OTA Updater:** Push new Android APK updates wirelessly to every linked phone in 1 click (SHA-256 verified) or load any custom `.apk` file.

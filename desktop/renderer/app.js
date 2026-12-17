@@ -7,7 +7,24 @@ let devAppFrom = '';
 let devAppTo = '';
 let devAppSort = 'total';
 let devAppSearch = '';
+let pcDeepTab = 'apps'; // 'apps' | 'sites' | 'cats' | 'adapters'
+let pcProbeBusy = false;
 let lang = 'ar';
+
+const PC_CAT_META = {
+  video:     { icon: '🎬', ar: 'فيديوهات وستريمنج', en: 'Video & Streaming', col: '#F43F5E' },
+  social:    { icon: '📱', ar: 'سوشيال ميديا',       en: 'Social Media',      col: '#38BDF8' },
+  games:     { icon: '🎮', ar: 'ألعاب ومحاكيات',     en: 'Games & Emulators', col: '#A78BFA' },
+  chat:      { icon: '💬', ar: 'شات ومكالمات',       en: 'Chat & Calls',      col: '#10B981' },
+  downloads: { icon: '📥', ar: 'تحميل وتحديثات',     en: 'Downloads & OS',    col: '#F59E0B' },
+  dev_ai:    { icon: '🤖', ar: 'ذكاء اصطناعي وبرمجة', en: 'AI & Development',  col: '#2DD4BF' },
+  browsing:  { icon: '🌐', ar: 'تصفح ومواقع أخرى',   en: 'Web & Browsing',    col: '#94A3B8' }
+};
+
+function catBadgeHtml(cat) {
+  const m = PC_CAT_META[cat] || PC_CAT_META.browsing;
+  return `<span class="badge muted" style="border:1px solid ${m.col}44;color:${m.col};background:${m.col}16;font-size:10.5px;padding:2px 7px;">${m.icon} ${lang==='en'?m.en:m.ar}</span>`;
+}
 
 const DEVICE_COLORS = ['#38BDF8', '#10B981', '#F59E0B', '#A78BFA', '#F43F5E', '#2DD4BF', '#FB923C', '#818CF8'];
 
@@ -985,16 +1002,259 @@ function renderDeviceInspector() {
   const periodWifiSum = apps.reduce((s, a) => s + (a.wifi || 0), 0);
   const periodMobSum = apps.reduce((s, a) => s + (a.mobile || 0), 0);
 
+  // PC Deep Monitor data (Sites, Categories, Hourly deltas for PC!)
+  const pcDeep = d.is_pc ? (net.pc_deep || {}) : null;
+  let pcSites = [];
+  let pcCats = [];
+  let pcWindowNote = windowNote;
+
+  if (d.is_pc) {
+    const deepSnaps = Array.isArray(d.pc_deep_snapshots) ? d.pc_deep_snapshots : [];
+    const sByDay = pcDeep.sites_by_day || {};
+    const cByDay = pcDeep.cats_by_day || {};
+
+    if (hourPeriods[devAppPeriod]) {
+      const hrs = hourPeriods[devAppPeriod];
+      const now = Date.now();
+      const targetTs = now - hrs * 3600 * 1000;
+      const todayKey = localTodayStr();
+      if (deepSnaps.length) {
+        let base = deepSnaps[0];
+        for (const s of deepSnaps) {
+          if (s.ts <= targetTs) base = s; else break;
+        }
+        const spanMin = Math.max(1, Math.round((now - base.ts) / 60000));
+        const baseTime = new Date(base.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        pcWindowNote = lang === 'en'
+          ? `PC Deep window: ${baseTime} → Now (${spanMin < 60 ? spanMin + 'm' : (spanMin / 60).toFixed(1) + 'h'})`
+          : `النطاق المسجّل للاب: من ${baseTime} حتى الآن (${spanMin < 60 ? spanMin + ' دقيقة' : (spanMin / 60).toFixed(1) + ' ساعة'})`;
+
+        let yEnd = null;
+        if (base.day !== todayKey) {
+          for (let i = deepSnaps.length - 1; i >= 0; i--) {
+            if (deepSnaps[i].day === base.day) { yEnd = deepSnaps[i]; break; }
+          }
+        }
+        const calcDelta = (curList, keyFn, baseMap, yEndMap, buildFn) => {
+          const curMap = {};
+          for (const it of (curList || [])) curMap[keyFn(it)] = it;
+          const keys = new Set([...Object.keys(curMap), ...Object.keys(baseMap || {}), ...(yEndMap ? Object.keys(yEndMap) : [])]);
+          const out = [];
+          for (const k of keys) {
+            const c = curMap[k];
+            const b = (baseMap && baseMap[k]) || { r: 0, x: 0, t: 0 };
+            let rx = 0, tx = 0;
+            if (base.day === todayKey) {
+              rx = Math.max(0, (c ? (c.rx || 0) : 0) - (b.r || 0));
+              tx = Math.max(0, (c ? (c.tx || 0) : 0) - (b.x || 0));
+            } else {
+              const ye = (yEndMap && yEndMap[k]) || b;
+              rx = Math.max(0, (ye.r || 0) - (b.r || 0)) + (c ? (c.rx || 0) : 0);
+              tx = Math.max(0, (ye.x || 0) - (b.x || 0)) + (c ? (c.tx || 0) : 0);
+            }
+            if (rx + tx < 4096) continue;
+            out.push(buildFn(k, c, b, rx, tx));
+          }
+          return out.sort((a, b) => (b.total || 0) - (a.total || 0));
+        };
+
+        // Recompute PC apps from deep snapshots for exact hourly accuracy
+        const hourlyPcApps = calcDelta(
+          net.apps_today || [],
+          a => (a.pkg || '').replace(/\.exe$/i, '').toLowerCase(),
+          base.apps,
+          yEnd ? yEnd.apps : null,
+          (k, c, b, rx, tx) => ({
+            pkg: c ? c.pkg : `${k}.exe`,
+            name: (c && c.name) || b.n || k,
+            cat: (c && c.cat) || b.c || 'browsing',
+            wifi: rx + tx, mobile: 0, bg: 0, rx, tx, total: rx + tx,
+            top_sites: (c && c.top_sites) || []
+          })
+        );
+        if (hourlyPcApps.length || pcDeep.probe_running) {
+          rawApps = hourlyPcApps;
+          apps = rawApps.filter(a => !q || (a.name || '').toLowerCase().includes(q) || (a.pkg || '').toLowerCase().includes(q));
+          apps = [...apps].sort((a, x) => (x[devAppSort] || 0) - (a[devAppSort] || 0));
+        }
+
+        pcSites = calcDelta(
+          pcDeep.sites_today || [],
+          s => s.domain,
+          base.sites,
+          yEnd ? yEnd.sites : null,
+          (k, c, b, rx, tx) => ({
+            domain: k,
+            cat: (c && c.cat) || b.c || 'browsing',
+            app: (c && c.app) || b.a || '',
+            rx, tx, total: rx + tx
+          })
+        );
+        pcCats = calcDelta(
+          pcDeep.cats_today || [],
+          c => c.cat,
+          base.cats,
+          yEnd ? yEnd.cats : null,
+          (k, c, b, rx, tx) => ({ cat: k, rx, tx, total: rx + tx })
+        );
+      }
+    } else if (devAppPeriod === 'today') {
+      pcSites = pcDeep.sites_today || [];
+      pcCats = pcDeep.cats_today || [];
+    } else if (devAppPeriod === 'yesterday') {
+      pcSites = pcDeep.sites_yesterday || [];
+      pcCats = pcDeep.cats_yesterday || [];
+    } else if (devAppPeriod === '7d') {
+      pcSites = pcDeep.sites_7d || [];
+      pcCats = pcDeep.cats_7d || [];
+    } else if (devAppPeriod === 'custom') {
+      const fDate = devAppFrom || (availDates[0] || '');
+      const tDate = devAppTo || (availDates[availDates.length - 1] || '');
+      const sAgg = {}, cAgg = {};
+      for (const [dk, list] of Object.entries(sByDay)) {
+        if ((fDate && dk < fDate) || (tDate && dk > tDate)) continue;
+        for (const s of (list || [])) {
+          if (!sAgg[s.domain]) sAgg[s.domain] = { domain: s.domain, cat: s.cat, app: s.app || '', rx: 0, tx: 0, total: 0 };
+          sAgg[s.domain].rx += s.rx || 0; sAgg[s.domain].tx += s.tx || 0; sAgg[s.domain].total += s.total || 0;
+        }
+      }
+      for (const [dk, list] of Object.entries(cByDay)) {
+        if ((fDate && dk < fDate) || (tDate && dk > tDate)) continue;
+        for (const c of (list || [])) {
+          if (!cAgg[c.cat]) cAgg[c.cat] = { cat: c.cat, rx: 0, tx: 0, total: 0 };
+          cAgg[c.cat].rx += c.rx || 0; cAgg[c.cat].tx += c.tx || 0; cAgg[c.cat].total += c.total || 0;
+        }
+      }
+      pcSites = Object.values(sAgg).sort((a, b) => b.total - a.total);
+      pcCats = Object.values(cAgg).sort((a, b) => b.total - a.total);
+    } else {
+      pcSites = pcDeep.sites_month || [];
+      pcCats = pcDeep.cats_month || [];
+    }
+    if (q) {
+      pcSites = pcSites.filter(s => (s.domain || '').toLowerCase().includes(q) || (s.app || '').toLowerCase().includes(q));
+    }
+  }
+
+  const totalAppsSum = Math.max(1, apps.reduce((s, a) => s + (a.total || 0), 0));
   const appsRowsHtml = !apps.length
     ? `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px;">${lang==='en'?'No app network data synced for this period.':'لا توجد بيانات تطبيقات لهذه الفترة.'}</td></tr>`
-    : apps.map(a => `<tr>
+    : apps.map(a => {
+        const sharePct = Math.round(((a.total || 0) * 100) / totalAppsSum);
+        const siteChips = (d.is_pc && Array.isArray(a.top_sites) && a.top_sites.length)
+          ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;">` +
+            a.top_sites.map(st => `<span class="badge muted" style="font-size:10px;padding:1px 6px;cursor:pointer;direction:ltr;" onclick="pcDeepTab='sites';devAppSearch='${esc(st.d)}';renderDeviceInspector()" title="عرض تفاصيل الموقع">🌐 ${esc(st.d)} · <strong>${fmtBytes(st.b)}</strong></span>`).join('') +
+            `</div>`
+          : '';
+        return `<tr>
+          <td>
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+              <strong>${esc(a.name)}</strong>
+              ${d.is_pc && a.cat ? catBadgeHtml(a.cat) : ''}
+            </div>
+            <div style="font-size:10.5px;color:var(--muted);direction:ltr;">${esc(a.pkg)}</div>
+            ${siteChips}
+          </td>
+          <td class="num" style="color:#38BDF8;">${fmtBytes(a.wifi)}</td>
+          <td class="num" style="color:#F59E0B;">${d.is_pc ? `${sharePct}%` : fmtBytes(a.mobile)}</td>
+          <td class="num" style="color:#C4B5FD;">${d.is_pc ? fmtBytes(a.rx) : fmtBytes(a.bg)}</td>
+          <td class="num" style="color:var(--muted);">${d.is_pc ? fmtBytes(a.tx) : `↓${fmtBytes(a.rx)} / ↑${fmtBytes(a.tx)}`}</td>
+          <td class="num" style="color:var(--accent-txt);font-size:13px;">${fmtBytes(a.total)}</td>
+        </tr>`;
+      }).join('');
+
+  // PC Websites table rows
+  const totalSitesSum = Math.max(1, pcSites.reduce((s, x) => s + (x.total || 0), 0));
+  const pcSitesRowsHtml = !pcSites.length
+    ? `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px;">
+        ${pcDeep && pcDeep.probe_running
+          ? (lang==='en'?'Browse any site or open an app — live domains will appear here within seconds!':'افتح أي موقع أو فيديو أو لعبة — المواقع والدومينات هتظهر هنا بالبايت خلال ثواني!')
+          : (lang==='en'?'Click "Enable Exact Byte-Level Monitor (Admin)" above to track every website (YouTube, Facebook, TikTok, etc.).':'اضغط زر "🛡 تفعيل الرصد الدقيق لكل برنامج وموقع بالبايت (Admin)" بالأعلى عشان تشوف كل موقع ودومين (YouTube / Facebook / TikTok / الألعاب) بالظبط!')}
+      </td></tr>`
+    : pcSites.map(s => {
+        const pct = Math.max(1, Math.round(((s.total || 0) * 100) / totalSitesSum));
+        const cm = PC_CAT_META[s.cat] || PC_CAT_META.browsing;
+        return `<tr>
+          <td>
+            <div style="font-weight:800;direction:ltr;display:inline-block;">🌐 ${esc(s.domain)}</div>
+            <div class="bar-track" style="height:4px;margin-top:5px;max-width:220px;"><div class="bar-fill" style="width:${pct}%;background:${cm.col};"></div></div>
+          </td>
+          <td>${catBadgeHtml(s.cat)}</td>
+          <td style="font-size:12px;color:var(--muted);">${esc(s.app || '--')}</td>
+          <td class="num" style="color:#38BDF8;">↓ ${fmtBytes(s.rx)}</td>
+          <td class="num" style="color:#C4B5FD;">↑ ${fmtBytes(s.tx)}</td>
+          <td class="num" style="color:var(--accent-txt);font-size:13px;">${fmtBytes(s.total)} <span style="font-size:10.5px;color:var(--muted);">(${pct}%)</span></td>
+        </tr>`;
+      }).join('');
+
+  // PC Categories visual view
+  const totalCatsSum = Math.max(1, pcCats.reduce((s, x) => s + (x.total || 0), 0));
+  const pcCatsHtml = !pcCats.length
+    ? `<div class="empty-state" style="padding:24px;">${lang==='en'?'No categorized PC traffic recorded in this window yet.':'لا توجد بيانات تصنيفات مسجلة في هذه الفترة بعد.'}</div>`
+    : `<div class="stack-bar" style="height:16px;margin-bottom:14px;">
+        ${pcCats.map(c => {
+          const cm = PC_CAT_META[c.cat] || PC_CAT_META.browsing;
+          const pct = ((c.total || 0) * 100) / totalCatsSum;
+          return `<div class="stack-seg" style="width:${pct.toFixed(2)}%;background:${cm.col};" title="${lang==='en'?cm.en:cm.ar}: ${fmtBytes(c.total)} (${pct.toFixed(1)}%)"></div>`;
+        }).join('')}
+      </div>
+      <div class="grid3" style="gap:10px;">
+        ${pcCats.map(c => {
+          const cm = PC_CAT_META[c.cat] || PC_CAT_META.browsing;
+          const pct = Math.round(((c.total || 0) * 100) / totalCatsSum);
+          return `<div style="background:var(--card2);border:1px solid ${cm.col}44;border-radius:12px;padding:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <strong style="font-size:13px;color:${cm.col};">${cm.icon} ${lang==='en'?cm.en:cm.ar}</strong>
+              <span class="badge muted num">${pct}%</span>
+            </div>
+            <div class="num" style="font-size:20px;font-weight:900;color:var(--text);">${fmtBytes(c.total)}</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:4px;" class="num">↓ ${fmtBytes(c.rx)} • ↑ ${fmtBytes(c.tx)}</div>
+            <div class="bar-track" style="height:5px;margin-top:8px;"><div class="bar-fill" style="width:${pct}%;background:${cm.col};"></div></div>
+          </div>`;
+        }).join('')}
+      </div>`;
+
+  // PC Adapters fallback tab
+  const pcAdapters = (d.is_pc && Array.isArray(net.pc_adapters)) ? net.pc_adapters : [];
+  const pcAdaptersRowsHtml = !pcAdapters.length
+    ? `<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:18px;">--</td></tr>`
+    : pcAdapters.map(a => `<tr>
         <td><strong>${esc(a.name)}</strong><div style="font-size:10.5px;color:var(--muted);direction:ltr;">${esc(a.pkg)}</div></td>
-        <td class="num" style="color:#38BDF8;">${fmtBytes(a.wifi)}</td>
-        <td class="num" style="color:#F59E0B;">${fmtBytes(a.mobile)}</td>
-        <td class="num" style="color:#C4B5FD;">${fmtBytes(a.bg)}</td>
-        <td class="num" style="color:var(--muted);">↓${fmtBytes(a.rx)} / ↑${fmtBytes(a.tx)}</td>
+        <td class="num" style="color:#38BDF8;">↓ ${fmtBytes(a.rx)}</td>
+        <td class="num" style="color:#C4B5FD;">↑ ${fmtBytes(a.tx)}</td>
         <td class="num" style="color:var(--accent-txt);font-size:13px;">${fmtBytes(a.total)}</td>
       </tr>`).join('');
+
+  // PC Deep Monitor Control Banner
+  const pcProbeBannerHtml = !d.is_pc ? '' : `
+    <div style="background:${pcDeep.probe_running ? 'linear-gradient(135deg,rgba(16,185,129,0.12),rgba(56,189,248,0.08))' : 'linear-gradient(135deg,rgba(245,158,11,0.12),rgba(167,139,250,0.09))'};border:1px solid ${pcDeep.probe_running ? 'rgba(16,185,129,0.4)' : 'rgba(245,158,11,0.38)'};border-radius:13px;padding:12px 14px;margin-bottom:13px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:240px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:13.5px;color:${pcDeep.probe_running ? 'var(--accent-txt)' : '#FBBF24'};">
+            ${pcDeep.probe_running
+              ? (lang==='en'?'🛡 Exact Byte-Level PC Monitor ACTIVE (Windows ETW + DNS)':'🛡 الرصد الدقيق للاب شغال الآن (ETW + DNS) — كل ميجا بالبايت!')
+              : (lang==='en'?'⚡ Basic PC Mode (Active Apps Estimate) — Upgrade for Exact Websites & Bytes':'⚡ الوضع الأساسي (تقدير البرامج النشطة) — فعّل الرصد الدقيق لكل موقع وبرنامج')}
+          </strong>
+          ${pcDeep.probe_running ? `<span class="badge green">DNS: ${pcDeep.dns_cache_size || 0} domains</span>` : ''}
+        </div>
+        <div style="font-size:11.5px;color:var(--muted);margin-top:4px;">
+          ${pcDeep.probe_running
+            ? (lang==='en'?'Tracking every app, game, and website (YouTube, Facebook, TikTok, Steam...) accurately — even while Karing VPN is active!':'يرصد كل برنامج ولعبة وموقع (يوتيوب، فيسبوك، تيك توك، ألعاب، تحميلات...) بدقة 100% بالبايت — حتى مع تشغيل الكونفيج Karing!')
+            : (lang==='en'?'Click once to grant Windows Admin permission so BatteryGuard tracks exact bytes for every app, game, and website via native Windows ETW (zero third-party drivers).':'اضغط مرة واحدة ووافق على صلاحية الأدمن لبدء رصد كل بايت رايح لأي برنامج أو لعبة أو موقع (يوتيوب، فيس، ألعاب...) باستخدام نظام ويندوز الأصلي ETW بدون أي برامج خارجية.')}
+        </div>
+        ${pcDeep.probe_error ? `<div style="font-size:11px;color:#FCA5A5;margin-top:4px;">⚠ ${esc(pcDeep.probe_error)}</div>` : ''}
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        ${pcDeep.probe_running
+          ? `<button class="btn sm ${pcDeep.autostart ? 'primary' : ''}" onclick="togglePcProbeAutoStart(${pcDeep.autostart ? 'false' : 'true'})">
+               ${pcDeep.autostart ? (lang==='en'?'✓ Auto-Start with Windows':'✓ يعمل تلقائياً مع ويندوز') : (lang==='en'?'⚙ Enable Auto-Start on Boot':'⚙ تشغيل تلقائي مع ويندوز')}
+             </button>
+             <button class="btn sm danger" onclick="stopPcProbe()">${lang==='en'?'Stop Probe':'إيقاف المراقب'}</button>`
+          : `<button class="btn primary" ${pcProbeBusy ? 'disabled' : ''} onclick="startPcProbe()">
+               ${pcProbeBusy ? (lang==='en'?'Starting...':'جاري التفعيل...') : (lang==='en'?'🛡 Enable Exact Byte-Level Monitor (Admin)':'🛡 تفعيل الرصد الدقيق لكل برنامج وموقع (Admin)')}
+             </button>`}
+      </div>
+    </div>`;
 
   // 7-day device chart
   const d7 = net.daily_7d || [];
@@ -1186,11 +1446,19 @@ function renderDeviceInspector() {
       </div>
     </div>
 
-    <!-- COMPLETE PER-APP CONSUMPTION TABLE -->
+    <!-- COMPLETE PER-APP / PER-SITE CONSUMPTION TABLE -->
     <div class="card">
+      ${pcProbeBannerHtml}
       <div class="card-hdr">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <span class="card-title">📲 ${lang==='en'?'Full Per-App Network Consumption':'تفاصيل استهلاك كل التطبيقات على هذا الجهاز'}</span>
+          <span class="card-title">${d.is_pc ? '💻 ' + (lang==='en'?'Laptop Deep Traffic Breakdown (Apps, Websites & Categories)':'تحليل استهلاك اللاب بالتفصيل (كل برنامج، لعبة، وموقع)') : '📲 ' + (lang==='en'?'Full Per-App Network Consumption':'تفاصيل استهلاك كل التطبيقات على هذا الجهاز')}</span>
+          ${d.is_pc ? `
+            <div class="chip-row">
+              <button class="chip ${pcDeepTab==='apps'?'active':''}" onclick="pcDeepTab='apps';renderDeviceInspector()">💻 ${lang==='en'?'Apps & Games':'البرامج والألعاب'} (${apps.length})</button>
+              <button class="chip ${pcDeepTab==='sites'?'active':''}" onclick="pcDeepTab='sites';renderDeviceInspector()">🌐 ${lang==='en'?'Websites':'المواقع والدومينات'} (${pcSites.length})</button>
+              <button class="chip ${pcDeepTab==='cats'?'active':''}" onclick="pcDeepTab='cats';renderDeviceInspector()">📊 ${lang==='en'?'Categories':'التصنيفات'}</button>
+              <button class="chip ${pcDeepTab==='adapters'?'active':''}" onclick="pcDeepTab='adapters';renderDeviceInspector()">🔌 ${lang==='en'?'Adapters':'الكروت'}</button>
+            </div>` : ''}
           <div class="chip-row">
             <button class="chip ${devAppPeriod==='1h'?'active':''}" onclick="devAppPeriod='1h';renderDeviceInspector()">${lang==='en'?'1h':'آخر ساعة'}</button>
             <button class="chip ${devAppPeriod==='2h'?'active':''}" onclick="devAppPeriod='2h';renderDeviceInspector()">${lang==='en'?'2h':'ساعتين'}</button>
@@ -1204,18 +1472,19 @@ function renderDeviceInspector() {
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="badge blue num">Wi-Fi: ${fmtBytes(periodWifiSum)} • ${lang==='en'?'Mob':'داتا'}: ${fmtBytes(periodMobSum)}</span>
-          <input type="text" value="${esc(devAppSearch)}" placeholder="${lang==='en'?'Search app...':'ابحث عن تطبيق...'}" style="width:170px;" oninput="devAppSearch=this.value;renderDeviceInspector()">
+          <span class="badge blue num">${d.is_pc ? `${lang==='en'?'Total':'الإجمالي'}: ${fmtBytes(apps.reduce((s,a)=>s+(a.total||0),0))}` : `Wi-Fi: ${fmtBytes(periodWifiSum)} • ${lang==='en'?'Mob':'داتا'}: ${fmtBytes(periodMobSum)}`}</span>
+          <input type="text" value="${esc(devAppSearch)}" placeholder="${d.is_pc ? (lang==='en'?'Search app or site...':'ابحث عن برنامج أو موقع...') : (lang==='en'?'Search app...':'ابحث عن تطبيق...')}" style="width:175px;" oninput="devAppSearch=this.value;renderDeviceInspector()">
+          ${(!d.is_pc || pcDeepTab === 'apps') ? `
           <select style="width:135px;" onchange="devAppSort=this.value;renderDeviceInspector()">
             <option value="total" ${devAppSort==='total'?'selected':''}>${lang==='en'?'Sort: Total':'ترتيب: الإجمالي'}</option>
-            <option value="wifi" ${devAppSort==='wifi'?'selected':''}>Wi-Fi</option>
+            ${!d.is_pc ? `<option value="wifi" ${devAppSort==='wifi'?'selected':''}>Wi-Fi</option>
             <option value="mobile" ${devAppSort==='mobile'?'selected':''}>${lang==='en'?'Mobile':'داتا'}</option>
-            <option value="bg" ${devAppSort==='bg'?'selected':''}>${lang==='en'?'Background':'الخلفية'}</option>
+            <option value="bg" ${devAppSort==='bg'?'selected':''}>${lang==='en'?'Background':'الخلفية'}</option>` : `<option value="rx" ${devAppSort==='rx'?'selected':''}>${lang==='en'?'Download ↓':'التحميل ↓'}</option>`}
             <option value="tx" ${devAppSort==='tx'?'selected':''}>${lang==='en'?'Upload ↑':'الرفع ↑'}</option>
-          </select>
+          </select>` : ''}
         </div>
       </div>
-      ${windowNote ? `<div style="font-size:11.5px;color:#7DD3FC;margin-bottom:10px;padding:6px 10px;border-radius:8px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.2);">⏱ ${esc(windowNote)}</div>` : ''}
+      ${(d.is_pc ? pcWindowNote : windowNote) ? `<div style="font-size:11.5px;color:#7DD3FC;margin-bottom:10px;padding:6px 10px;border-radius:8px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.2);">⏱ ${esc(d.is_pc ? pcWindowNote : windowNote)}</div>` : ''}
       ${devAppPeriod === 'custom' ? `
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--card2);padding:10px 12px;border-radius:11px;margin-bottom:12px;">
           <span style="font-size:12px;font-weight:700;color:var(--muted);">${lang==='en'?'From:':'من تاريخ:'}</span>
@@ -1224,22 +1493,81 @@ function renderDeviceInspector() {
           <input type="date" value="${esc(devAppTo)}" min="${esc(availDates[0]||'')}" max="${esc(availDates[availDates.length-1]||'')}" style="width:160px;background:#0B0F17;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 8px;" onchange="devAppTo=this.value;renderDeviceInspector()">
           <span style="font-size:11px;color:var(--muted);">${lang==='en'?`Available: last ${availDates.length} days`:`المتاح: آخر ${availDates.length} يوم`}</span>
         </div>` : ''}
+      ${d.is_pc && pcDeepTab === 'cats' ? pcCatsHtml : `
       <div style="overflow-x:auto;">
+        ${d.is_pc && pcDeepTab === 'sites' ? `
         <table class="app-table">
           <thead>
             <tr>
-              <th>${lang==='en'?'App':'التطبيق'}</th>
-              <th>Wi-Fi</th>
-              <th>${lang==='en'?'Mobile':'داتا'}</th>
-              <th>${lang==='en'?'Background':'خلفي'}</th>
-              <th>${lang==='en'?'Down / Up':'تحميل / رفع'}</th>
+              <th>${lang==='en'?'Website / Domain':'الموقع / الدومين'}</th>
+              <th>${lang==='en'?'Category':'التصنيف'}</th>
+              <th>${lang==='en'?'Main App':'البرنامج'}</th>
+              <th>${lang==='en'?'Download ↓':'تحميل ↓'}</th>
+              <th>${lang==='en'?'Upload ↑':'رفع ↑'}</th>
+              <th>${lang==='en'?'Total':'الإجمالي'}</th>
+            </tr>
+          </thead>
+          <tbody>${pcSitesRowsHtml}</tbody>
+        </table>` : (d.is_pc && pcDeepTab === 'adapters' ? `
+        <table class="app-table">
+          <thead>
+            <tr>
+              <th>${lang==='en'?'Network Adapter':'كارت الشبكة'}</th>
+              <th>${lang==='en'?'Download ↓':'تحميل ↓'}</th>
+              <th>${lang==='en'?'Upload ↑':'رفع ↑'}</th>
+              <th>${lang==='en'?'Total':'الإجمالي'}</th>
+            </tr>
+          </thead>
+          <tbody>${pcAdaptersRowsHtml}</tbody>
+        </table>` : `
+        <table class="app-table">
+          <thead>
+            <tr>
+              <th>${d.is_pc ? (lang==='en'?'Program / Game (+ Top Sites)':'البرنامج / اللعبة (+ أهم المواقع)') : (lang==='en'?'App':'التطبيق')}</th>
+              <th>${d.is_pc ? (lang==='en'?'Total Net':'إجمالي النت') : 'Wi-Fi'}</th>
+              <th>${d.is_pc ? (lang==='en'?'Share %':'النسبة') : (lang==='en'?'Mobile':'داتا')}</th>
+              <th>${d.is_pc ? (lang==='en'?'Download ↓':'تحميل ↓') : (lang==='en'?'Background':'خلفي')}</th>
+              <th>${d.is_pc ? (lang==='en'?'Upload ↑':'رفع ↑') : (lang==='en'?'Down / Up':'تحميل / رفع')}</th>
               <th>${lang==='en'?'Total':'الإجمالي'}</th>
             </tr>
           </thead>
           <tbody>${appsRowsHtml}</tbody>
-        </table>
-      </div>
+        </table>`)}
+      </div>`}
     </div>`;
+}
+
+async function startPcProbe() {
+  if (pcProbeBusy) return;
+  pcProbeBusy = true;
+  renderDeviceInspector();
+  try {
+    const r = await bgHub.pcProbeStart();
+    if (r && r.ok) {
+      toast(lang === 'en' ? 'Exact byte-level PC monitor started ✓' : 'تم تفعيل الرصد الدقيق لكل برنامج وموقع بالبايت ✓');
+    } else {
+      toast((r && r.error) || (lang === 'en' ? 'Admin permission required' : 'محتاج موافقة صلاحية الأدمن لتشغيل الرصد الدقيق'));
+    }
+  } finally {
+    pcProbeBusy = false;
+    renderDeviceInspector();
+  }
+}
+
+async function stopPcProbe() {
+  await bgHub.pcProbeStop();
+  toast(lang === 'en' ? 'Exact PC probe stopped' : 'تم إيقاف المراقب الدقيق');
+}
+
+async function togglePcProbeAutoStart(enable) {
+  const r = await bgHub.pcProbeAutoStart(enable);
+  if (r && r.ok) {
+    toast(enable
+      ? (lang === 'en' ? 'Auto-start enabled on Windows login ✓' : 'تم تفعيل التشغيل التلقائي مع ويندوز ✓')
+      : (lang === 'en' ? 'Auto-start disabled' : 'تم إلغاء التشغيل التلقائي مع ويندوز'));
+  } else {
+    toast((r && r.error) || (lang === 'en' ? 'Canceled' : 'تم الإلغاء'));
+  }
 }
 
 async function saveDeviceIdentity(deviceId) {

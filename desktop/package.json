@@ -1,12 +1,13 @@
 {
   "name": "batteryguard-desktop",
-  "version": "1.5.3",
-  "description": "BatteryGuard Desktop Hub — Multi-Phone & PC Network, VPN/Config & Battery Monitor",
+  "version": "1.6.0",
+  "description": "BatteryGuard Desktop Hub — Multi-Phone & PC Deep Per-App/Site, VPN/Config & Battery Monitor",
   "main": "main.js",
   "author": "Eng. Saad Elsayed Saad",
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win nsis"
+    "build:probe": "powershell -NoProfile -Command \"New-Item -ItemType Directory -Force -Path bin | Out-Null; & 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe' /nologo /optimize+ /platform:x64 /target:winexe /out:bin\\bg_net_probe.exe probe\\BgNetProbe.cs\"",
+    "build:win": "npm run build:probe && electron-builder --win nsis"
   },
   "dependencies": {},
   "devDependencies": {
@@ -25,11 +26,16 @@
       "server.js",
       "store.js",
       "pc_monitor.js",
+      "pc_deep_monitor.js",
       "usb_sync.js",
       "renderer/**/*",
       "assets/**/*"
     ],
     "extraResources": [
+      {
+        "from": "bin/bg_net_probe.exe",
+        "to": "bin/bg_net_probe.exe"
+      },
       {
         "from": "../dist/BatteryGuard.apk",
         "to": "BatteryGuard.apk"

@@ -23,6 +23,7 @@ local.properties
 # Desktop Hub dependencies & builds
 desktop/node_modules/
 desktop/dist/
+desktop/bin/
 
 # IDE & OS files
 .idea/

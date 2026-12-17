@@ -36,7 +36,7 @@ function createWindow() {
     minWidth: 980,
     minHeight: 660,
     backgroundColor: '#0B0F17',
-    title: 'BatteryGuard Desktop Hub v1.4',
+    title: `BatteryGuard Desktop Hub v${app.getVersion()}`,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
     webPreferences: {
@@ -339,4 +339,25 @@ ipcMain.handle('ota-push', async (_, deviceId) => {
   const sentUsb = await triggerUsbSyncAllConnected();
   pushStateToRenderer();
   return { ok: true, count, sentUsb, versionName: meta.versionName, versionCode: meta.versionCode };
+});
+
+ipcMain.handle('pc-probe-start', async () => {
+  if (!pcMonitor || !pcMonitor.deep) return { ok: false, error: 'PC monitor unavailable' };
+  const res = await pcMonitor.deep.startElevatedProbe();
+  pushStateToRenderer();
+  return res;
+});
+
+ipcMain.handle('pc-probe-stop', async () => {
+  if (!pcMonitor || !pcMonitor.deep) return { ok: false };
+  const res = await pcMonitor.deep.stopProbe();
+  pushStateToRenderer();
+  return res;
+});
+
+ipcMain.handle('pc-probe-autostart', async (_, enable) => {
+  if (!pcMonitor || !pcMonitor.deep) return { ok: false };
+  const res = await pcMonitor.deep.setAutoStartTask(!!enable);
+  pushStateToRenderer();
+  return res;
 });

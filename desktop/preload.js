@@ -20,5 +20,8 @@ contextBridge.exposeInMainWorld('bgHub', {
   setupFirewall: () => ipcRenderer.invoke('setup-firewall'),
   otaPickApk: () => ipcRenderer.invoke('ota-pick-apk'),
   otaPush: (deviceId = null) => ipcRenderer.invoke('ota-push', deviceId),
-  syncAllDevices: () => ipcRenderer.invoke('sync-all-devices')
+  syncAllDevices: () => ipcRenderer.invoke('sync-all-devices'),
+  pcProbeStart: () => ipcRenderer.invoke('pc-probe-start'),
+  pcProbeStop: () => ipcRenderer.invoke('pc-probe-stop'),
+  pcProbeAutoStart: (enable) => ipcRenderer.invoke('pc-probe-autostart', enable)
 });
