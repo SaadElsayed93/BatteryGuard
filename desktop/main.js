@@ -250,14 +250,14 @@ ipcMain.handle('check-firewall', () => {
 ipcMain.handle('setup-firewall', () => {
   return new Promise(resolve => {
     const port = store.getState().hub.port || 47830;
-    const cmds = [
-      `netsh advfirewall firewall delete rule name="BatteryGuard Hub TCP" > $null 2>&1`,
-      `netsh advfirewall firewall delete rule name="BatteryGuard Hub UDP" > $null 2>&1`,
-      `netsh advfirewall firewall add rule name="BatteryGuard Hub TCP" dir=in action=allow protocol=TCP localport=${port} profile=private,domain`,
-      `netsh advfirewall firewall add rule name="BatteryGuard Hub UDP" dir=in action=allow protocol=UDP localport=47831 profile=private,domain`
-    ].join('; ');
-    const ps = `Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','${cmds.replace(/'/g, "''")}'`;
-    execFile('powershell', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 30000 }, err => {
+    const script = [
+      `netsh advfirewall firewall delete rule name="BatteryGuard Hub TCP"`,
+      `netsh advfirewall firewall delete rule name="BatteryGuard Hub UDP"`,
+      `netsh advfirewall firewall add rule name="BatteryGuard Hub TCP" dir=in action=allow protocol=TCP localport=${port} profile=any remoteip=localsubnet`,
+      `netsh advfirewall firewall add rule name="BatteryGuard Hub UDP" dir=in action=allow protocol=UDP localport=47831 profile=any remoteip=localsubnet`
+    ].join(' & ');
+    const ps = `Start-Process cmd.exe -Verb RunAs -Wait -ArgumentList '/c','${script}'`;
+    execFile('powershell', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 45000 }, err => {
       if (err) resolve({ ok: false, error: err.message });
       else resolve({ ok: true });
     });
