@@ -1,31 +1,33 @@
 #!/usr/bin/env python3
 """
 BatteryGuard Zero-Gradle Build Script
-Builds, aligns, and signs BatteryGuard.apk directly using Android SDK Build-Tools + JDK 17+.
+Builds, aligns, and signs BatteryGuard.apk directly using Android SDK Build-Tools + JDK 11+.
 
 Usage:
     python build.py
     python build.py --install   # Also installs via ADB and grants Usage/Background permissions
 
-Environment variables (optional):
-    ANDROID_HOME  Path to Android SDK (must contain platforms/android-34 & build-tools/34.x)
-    JAVA_HOME     Path to JDK 11+ (uses PATH javac/keytool if unset)
-    BG_KEYSTORE   Path to a custom .jks keystore (auto-generates build/debug.jks if unset)
-    BG_KEY_ALIAS  Key alias (default: batteryguard)
-    BG_KEY_PASS   Keystore & key password (default: batteryguard123 for local debug keystore)
+Auto-discovery order:
+    1. Environment variables: ANDROID_HOME, JAVA_HOME, BG_KEYSTORE, BG_KEY_ALIAS, BG_KEY_PASS
+    2. Local portable toolchain under ./.local_tools/ (jdk, sdk, platform-tools, keystore/local_signing.json)
+    3. System PATH & standard Android SDK directories (auto-generates build/debug.jks if no keystore found)
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
 import shutil
 import subprocess
 import sys
+import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent
+LOCAL_TOOLS = ROOT / ".local_tools"
 BUILD = ROOT / "build"
+DIST = ROOT / "dist"
 APP_ID = "com.sa3d.batteryguard"
 
 
@@ -42,21 +44,21 @@ def exe(path: pathlib.Path) -> str:
     return str(path)
 
 
-def run(cmd: list[str], cwd: pathlib.Path | None = None) -> None:
+def run(cmd: list[str], cwd: pathlib.Path | None = None, env: dict | None = None) -> None:
     print(">>", " ".join(cmd))
-    res = subprocess.run(cmd, cwd=str(cwd) if cwd else None)
+    res = subprocess.run(cmd, cwd=str(cwd) if cwd else None, env=env)
     if res.returncode != 0:
         sys.exit(res.returncode)
 
 
 def find_sdk() -> pathlib.Path:
-    for env in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
-        val = os.environ.get(env)
+    for env_k in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        val = os.environ.get(env_k)
         if val and pathlib.Path(val).exists():
             return pathlib.Path(val)
-    # Fallback to common local paths
     home = pathlib.Path.home()
     candidates = [
+        LOCAL_TOOLS / "sdk",
         ROOT.parent / "sdk",
         home / "AppData" / "Local" / "Android" / "Sdk",
         home / "Android" / "Sdk",
@@ -65,13 +67,22 @@ def find_sdk() -> pathlib.Path:
     for c in candidates:
         if c.exists():
             return c
-    sys.exit("ERROR: Android SDK not found. Set ANDROID_HOME to your Android SDK directory.")
+    sys.exit("ERROR: Android SDK not found. Set ANDROID_HOME or place SDK under .local_tools/sdk.")
 
 
-def find_jdk_tool(name: str) -> str:
-    java_home = os.environ.get("JAVA_HOME")
+def find_java_home() -> pathlib.Path | None:
+    jh = os.environ.get("JAVA_HOME")
+    if jh and pathlib.Path(jh).exists():
+        return pathlib.Path(jh)
+    local_jdk = LOCAL_TOOLS / "jdk"
+    if (local_jdk / "bin").exists():
+        return local_jdk
+    return None
+
+
+def find_jdk_tool(name: str, java_home: pathlib.Path | None) -> str:
     if java_home:
-        cand = pathlib.Path(java_home) / "bin" / name
+        cand = java_home / "bin" / name
         resolved = exe(cand)
         if pathlib.Path(resolved).exists():
             return resolved
@@ -90,8 +101,26 @@ def pick_highest_dir(parent: pathlib.Path, prefix: str = "") -> pathlib.Path:
     return sorted(dirs, key=lambda p: p.name)[-1]
 
 
+def resolve_signing() -> tuple[pathlib.Path, str, str]:
+    ks_env = os.environ.get("BG_KEYSTORE")
+    if ks_env:
+        return (
+            pathlib.Path(ks_env),
+            os.environ.get("BG_KEY_ALIAS", "batteryguard"),
+            os.environ.get("BG_KEY_PASS", "batteryguard123"),
+        )
+    local_cfg = LOCAL_TOOLS / "keystore" / "local_signing.json"
+    if local_cfg.exists():
+        cfg = json.loads(local_cfg.read_text(encoding="utf-8"))
+        ks_path = (local_cfg.parent / cfg["keystore"]).resolve()
+        if ks_path.exists():
+            return ks_path, cfg["alias"], cfg["password"]
+    return BUILD / "debug.jks", "batteryguard", "batteryguard123"
+
+
 def build_apk() -> pathlib.Path:
     sdk = find_sdk()
+    java_home = find_java_home()
     build_tools = pick_highest_dir(sdk / "build-tools")
     platform_dir = sdk / "platforms" / "android-34"
     if not platform_dir.exists():
@@ -104,26 +133,30 @@ def build_apk() -> pathlib.Path:
     d8 = exe(build_tools / "d8")
     zipalign = exe(build_tools / "zipalign")
     apksigner = exe(build_tools / "apksigner")
-    javac = find_jdk_tool("javac")
-    keytool = find_jdk_tool("keytool")
+    javac = find_jdk_tool("javac", java_home)
+    keytool = find_jdk_tool("keytool", java_home)
+
+    tool_env = os.environ.copy()
+    if java_home:
+        tool_env["JAVA_HOME"] = str(java_home)
+        tool_env["PATH"] = str(java_home / "bin") + os.pathsep + tool_env.get("PATH", "")
 
     print(f"Using SDK:         {sdk}")
+    print(f"Using JDK:         {java_home or 'PATH'}")
     print(f"Using Build-Tools: {build_tools.name}")
     print(f"Using Platform:    {platform_dir.name}")
 
-    # Clean build directories
     if BUILD.exists():
         shutil.rmtree(BUILD)
-    res_flat = BUILD / "res_flat"
     gen_dir = BUILD / "gen"
     obj_dir = BUILD / "obj"
     dex_dir = BUILD / "dex"
-    for d in (res_flat, gen_dir, obj_dir, dex_dir):
+    for d in (gen_dir, obj_dir, dex_dir):
         d.mkdir(parents=True, exist_ok=True)
 
     # 1. Compile resources with aapt2
     res_zip = BUILD / "resources.zip"
-    run([aapt2, "compile", "--dir", str(ROOT / "res"), "-o", str(res_zip)])
+    run([aapt2, "compile", "--dir", str(ROOT / "res"), "-o", str(res_zip)], env=tool_env)
 
     # 2. Link resources & package assets into base APK
     unsigned_apk = BUILD / "unsigned.apk"
@@ -135,9 +168,9 @@ def build_apk() -> pathlib.Path:
         "--java", str(gen_dir),
         "-o", str(unsigned_apk),
         str(res_zip),
-    ])
+    ], env=tool_env)
 
-    # 3. Compile Java sources (including generated R.java)
+    # 3. Compile Java sources
     java_files = [str(p) for p in (ROOT / "src").rglob("*.java")]
     java_files += [str(p) for p in gen_dir.rglob("*.java")]
     run([
@@ -147,7 +180,7 @@ def build_apk() -> pathlib.Path:
         "-classpath", str(android_jar),
         "-d", str(obj_dir),
         *java_files,
-    ])
+    ], env=tool_env)
 
     # 4. Convert .class files to Dalvik bytecode (.dex)
     class_files = [str(p) for p in obj_dir.rglob("*.class")]
@@ -157,24 +190,19 @@ def build_apk() -> pathlib.Path:
         "--lib", str(android_jar),
         "--output", str(dex_dir),
         *class_files,
-    ])
+    ], env=tool_env)
 
-    # 5. Add classes.dex into APK (zip)
-    import zipfile
+    # 5. Add classes.dex into APK
     with zipfile.ZipFile(unsigned_apk, "a", compression=zipfile.ZIP_DEFLATED) as zf:
         for dex in sorted(dex_dir.glob("*.dex")):
             zf.write(dex, dex.name)
 
     # 6. Zipalign
     aligned_apk = BUILD / "aligned.apk"
-    run([zipalign, "-f", "-p", "4", str(unsigned_apk), str(aligned_apk)])
+    run([zipalign, "-f", "-p", "4", str(unsigned_apk), str(aligned_apk)], env=tool_env)
 
     # 7. Sign APK
-    ks_env = os.environ.get("BG_KEYSTORE")
-    ks_path = pathlib.Path(ks_env) if ks_env else (BUILD / "debug.jks")
-    ks_alias = os.environ.get("BG_KEY_ALIAS", "batteryguard")
-    ks_pass = os.environ.get("BG_KEY_PASS", "batteryguard123")
-
+    ks_path, ks_alias, ks_pass = resolve_signing()
     if not ks_path.exists():
         print(f"Generating local debug keystore at {ks_path} ...")
         run([
@@ -187,7 +215,7 @@ def build_apk() -> pathlib.Path:
             "-keysize", "2048",
             "-validity", "10000",
             "-dname", "CN=BatteryGuard, OU=Dev, O=BatteryGuard, L=Cairo, ST=Cairo, C=EG",
-        ])
+        ], env=tool_env)
 
     final_apk = BUILD / "BatteryGuard.apk"
     run([
@@ -198,22 +226,33 @@ def build_apk() -> pathlib.Path:
         "--key-pass", f"pass:{ks_pass}",
         "--out", str(final_apk),
         str(aligned_apk),
-    ])
+    ], env=tool_env)
 
-    run([apksigner, "verify", "--verbose", str(final_apk)])
-    size_kb = final_apk.stat().st_size / 1024
-    print(f"\nSUCCESS: Built {final_apk} ({size_kb:.1f} KB)")
-    return final_apk
+    run([apksigner, "verify", "--verbose", str(final_apk)], env=tool_env)
+
+    # Copy ready APK to dist/BatteryGuard.apk
+    DIST.mkdir(exist_ok=True)
+    dist_apk = DIST / "BatteryGuard.apk"
+    shutil.copy2(final_apk, dist_apk)
+
+    size_kb = dist_apk.stat().st_size / 1024
+    print(f"\nSUCCESS: Built {dist_apk} ({size_kb:.1f} KB)")
+    return dist_apk
 
 
 def install_apk(apk: pathlib.Path) -> None:
-    adb = shutil.which("adb")
-    if not adb:
-        cand = ROOT.parent / "platform-tools" / ("adb.exe" if is_win() else "adb")
+    adb = None
+    for cand in (
+        LOCAL_TOOLS / "platform-tools" / ("adb.exe" if is_win() else "adb"),
+        ROOT.parent / "platform-tools" / ("adb.exe" if is_win() else "adb"),
+    ):
         if cand.exists():
             adb = str(cand)
-        else:
-            sys.exit("ERROR: 'adb' not found on PATH.")
+            break
+    if not adb:
+        adb = shutil.which("adb")
+    if not adb:
+        sys.exit("ERROR: 'adb' not found under .local_tools/platform-tools or PATH.")
 
     run([adb, "install", "-r", "-g", str(apk)])
     run([adb, "shell", "appops", "set", APP_ID, "GET_USAGE_STATS", "allow"])

@@ -1,5 +1,6 @@
-# Build artifacts
+# Build artifacts & release outputs
 build/
+dist/
 *.apk
 *.ap_
 *.apk.idsig
@@ -7,7 +8,11 @@ build/
 *.class
 *.flat
 
-# Signing keys & secrets (NEVER commit!)
+# Local portable toolchain, signing keys & local handoff (NEVER commit!)
+.local_tools/
+.agents/
+LOCAL_HANDOFF.md
+local_signing.json
 *.jks
 *.keystore
 *.p12
