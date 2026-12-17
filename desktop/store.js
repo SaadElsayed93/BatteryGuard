@@ -58,6 +58,35 @@ function defaultPackages() {
   };
 }
 
+const ANDROID_VPN_TUN_FACTOR = 2.05;
+
+function normalizeAndroidVpnBucket(bucket) {
+  if (!bucket || typeof bucket !== 'object') return;
+  if (bucket._vpn_deduped) return;
+  const rawWifi = Number(bucket.vpn_wifi) || 0;
+  const rawMob = Number(bucket.vpn_mob) || 0;
+  const rawTot = Number(bucket.vpn_total) || (rawWifi + rawMob);
+
+  bucket.vpn_wifi_raw = rawWifi;
+  bucket.vpn_mob_raw = rawMob;
+  bucket.vpn_total_raw = rawTot;
+
+  const maxWifi = Number(bucket.wifi_total) || 0;
+  const maxMob = Number(bucket.mob_total) || 0;
+  const maxGrand = Number(bucket.grand_total) || (maxWifi + maxMob);
+
+  const realWifi = Math.min(maxWifi > 0 ? maxWifi : rawWifi, Math.round(rawWifi / ANDROID_VPN_TUN_FACTOR));
+  const realMob = Math.min(maxMob > 0 ? maxMob : rawMob, Math.round(rawMob / ANDROID_VPN_TUN_FACTOR));
+  const realTot = (rawWifi > 0 || rawMob > 0)
+    ? (realWifi + realMob)
+    : Math.min(maxGrand > 0 ? maxGrand : rawTot, Math.round(rawTot / ANDROID_VPN_TUN_FACTOR));
+
+  bucket.vpn_wifi = realWifi;
+  bucket.vpn_mob = realMob;
+  bucket.vpn_total = realTot;
+  bucket._vpn_deduped = true;
+}
+
 class HubStore {
   constructor(dataDir) {
     this.dataDir = dataDir;
@@ -108,10 +137,26 @@ class HubStore {
           devices: raw.devices || {},
           alerts: Array.isArray(raw.alerts) ? raw.alerts : []
         };
-        // Backfill daily_ledger for existing devices seamlessly
+        // Backfill & deduplicate daily_ledger for existing devices seamlessly
+        let needsSave = false;
         for (const dev of Object.values(state.devices)) {
+          if (!dev.is_pc && dev.network) {
+            const wasRawToday = dev.network.today && !dev.network.today._vpn_deduped;
+            const wasRawMonth = dev.network.month && !dev.network.month._vpn_deduped;
+            if (dev.network.today) normalizeAndroidVpnBucket(dev.network.today);
+            if (dev.network.month) normalizeAndroidVpnBucket(dev.network.month);
+            if (wasRawToday || wasRawMonth) {
+              // Reset today's inflated 2x vpn entry in daily_ledger so it gets replaced by true deduplicated value
+              const tKey = todayDateStr();
+              if (dev.daily_ledger && dev.daily_ledger[tKey]) {
+                dev.daily_ledger[tKey].vpn = (dev.network.today && dev.network.today.vpn_total) || 0;
+              }
+              needsSave = true;
+            }
+          }
           this._syncDeviceDailyLedger(dev);
         }
+        if (needsSave) this._save(state);
         return state;
       }
     } catch (e) {
@@ -298,7 +343,13 @@ class HubStore {
     dev.last_transport = payload.transport || (isUsb ? 'USB' : 'WIFI');
     dev.usage_granted = payload.usage_granted !== false;
     if (payload.battery) dev.battery = payload.battery;
-    if (payload.network) dev.network = payload.network;
+    if (payload.network) {
+      if (!dev.is_pc) {
+        if (payload.network.today) normalizeAndroidVpnBucket(payload.network.today);
+        if (payload.network.month) normalizeAndroidVpnBucket(payload.network.month);
+      }
+      dev.network = payload.network;
+    }
 
     // Respect desktop-side custom alias/owner if set; otherwise adopt phone's
     if (!dev.alias && payload.alias) dev.alias = payload.alias;
