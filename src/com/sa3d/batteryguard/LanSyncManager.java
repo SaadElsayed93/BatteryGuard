@@ -55,6 +55,7 @@ import java.util.UUID;
 public class LanSyncManager {
     public static final int DEFAULT_PORT = 47830;
     public static final int DISCOVERY_PORT = 47831;
+    public static final int PUSH_PORT = 47832;
 
     public static String getOrCreateDeviceId(Context ctx) {
         SharedPreferences sp = ctx.getSharedPreferences("bg_prefs", Context.MODE_PRIVATE);
@@ -403,8 +404,16 @@ public class LanSyncManager {
                     .putString("last_sync_status", "OK (" + transport + ")");
                 if (resp.has("hub_name")) ed.putString("sync_hub_name", resp.optString("hub_name"));
                 if (resp.has("hub_id") && !resp.optString("hub_id").isEmpty()) ed.putString("sync_hub_id", resp.optString("hub_id"));
-                if (resp.has("token") && !resp.optString("token").isEmpty() && sp.getString("sync_token", "").isEmpty()) {
+                if (resp.has("token") && !resp.optString("token").isEmpty()) {
                     ed.putString("sync_token", resp.optString("token"));
+                }
+                // Auto-learn PC's Wi-Fi LAN URL even when first synced over USB!
+                if (resp.has("lan_url") && sp.getString("sync_server_url", "").isEmpty()) {
+                    String learned = normalizeLocalUrl(resp.optString("lan_url", ""));
+                    if (learned != null && !learned.startsWith("http://127.0.0.1:")) {
+                        ed.putString("sync_server_url", learned);
+                        ed.putBoolean("sync_enabled", true);
+                    }
                 }
                 ed.apply();
 
@@ -416,7 +425,8 @@ public class LanSyncManager {
                     if (alert != null && !alert.optString("message", "").isEmpty()) {
                         fireRemoteAlertNotification(ctx,
                                 alert.optString("title", "تنبيه من BatteryGuard Desktop"),
-                                alert.optString("message", ""));
+                                alert.optString("message", ""),
+                                alert.optString("id", ""));
                     }
                 }
                 BatteryWidgetProvider.updateAllWidgets(ctx);
@@ -721,18 +731,45 @@ public class LanSyncManager {
         ed.apply();
     }
 
-    private static void fireRemoteAlertNotification(Context ctx, String title, String msg) {
+    public static void fireRemoteAlertNotification(Context ctx, String title, String msg, String alertId) {
         try {
+            if (msg == null || msg.trim().isEmpty()) return;
+            SharedPreferences sp = ctx.getSharedPreferences("bg_prefs", Context.MODE_PRIVATE);
+            if (alertId != null && !alertId.isEmpty()) {
+                if (alertId.equals(sp.getString("last_remote_alert_id", ""))) return; // dedupe
+                sp.edit().putString("last_remote_alert_id", alertId).apply();
+            }
+
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            final String chId = "bg_alerts_urgent";
+            if (Build.VERSION.SDK_INT >= 26) {
+                android.app.NotificationChannel ch = nm.getNotificationChannel(chId);
+                if (ch == null) {
+                    ch = new android.app.NotificationChannel(chId, "Instant Desktop Alerts / تنبيهات فورية", NotificationManager.IMPORTANCE_HIGH);
+                    ch.enableVibration(true);
+                    ch.setVibrationPattern(new long[]{0, 280, 140, 280});
+                    ch.enableLights(true);
+                    ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                    nm.createNotificationChannel(ch);
+                }
+            }
+            int notifId = 290 + (int) (Math.abs(System.currentTimeMillis()) % 500);
             Intent i = new Intent(ctx, MainActivity.class);
-            PendingIntent pi = PendingIntent.getActivity(ctx, 290, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent pi = PendingIntent.getActivity(ctx, notifId, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification.Builder b = (Build.VERSION.SDK_INT >= 26)
-                    ? new Notification.Builder(ctx, "bg_alerts")
-                    : new Notification.Builder(ctx);
-            nm.notify(290, b.setContentTitle(title).setContentText(msg)
+                    ? new Notification.Builder(ctx, chId)
+                    : new Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
+            nm.notify(notifId, b.setContentTitle(title == null || title.isEmpty() ? "تحذير من BatteryGuard Desktop" : title)
+                    .setContentText(msg)
                     .setStyle(new Notification.BigTextStyle().bigText(msg))
                     .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                    .setAutoCancel(true).setContentIntent(pi).build());
+                    .setCategory(Notification.CATEGORY_ALARM)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .build());
         } catch (Exception ignored) {}
     }
 

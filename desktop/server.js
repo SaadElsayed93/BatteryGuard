@@ -3,6 +3,20 @@ const dgram = require('dgram');
 const os = require('os');
 
 const DISCOVERY_PORT = 47831;
+const PUSH_PORT = 47832;
+
+function cleanRemoteIp(addr) {
+  if (!addr) return '';
+  return String(addr).replace(/^::ffff:/, '').trim();
+}
+
+function subnetBroadcast(ip, netmask) {
+  const ipInt = ipToInt(ip);
+  const maskInt = ipToInt(netmask || '255.255.255.0');
+  if (!ipInt || !maskInt) return '255.255.255.255';
+  const b = (ipInt | (~maskInt >>> 0)) >>> 0;
+  return `${(b >>> 24) & 255}.${(b >>> 16) & 255}.${(b >>> 8) & 255}.${b & 255}`;
+}
 
 function ipToInt(ip) {
   const parts = String(ip || '').split('.').map(Number);
@@ -216,16 +230,56 @@ class HubServer {
     }
 
     const result = this.store.recordSync(body, isUsb);
+    const remoteIp = cleanRemoteIp(req.socket && req.socket.remoteAddress);
+    if (remoteIp && remoteIp !== '127.0.0.1' && remoteIp !== '::1') {
+      result.device.last_ip = remoteIp;
+      this.store._save();
+    }
+    const lanIp = pickBestIpForRemote(remoteIp && remoteIp !== '127.0.0.1' ? remoteIp : null);
+    const port = st.hub.port || 47830;
     this.onEvent('device-synced', result);
     res.writeHead(200);
     res.end(JSON.stringify({
       ok: true,
       hub_id: st.hub.hub_id,
       hub_name: st.hub.hub_name,
+      lan_url: (lanIp && lanIp !== '127.0.0.1') ? `http://${lanIp}:${port}` : '',
       token: result.device.token,
       policy: result.policy,
       remote_alert: result.remote_alert
     }));
+  }
+
+  pushUdpToDevice(dev, payloadObj) {
+    if (!dev || !dev.token) return false;
+    try {
+      const msg = Buffer.from(JSON.stringify({
+        device_id: dev.device_id,
+        token: dev.token,
+        ...payloadObj
+      }), 'utf8');
+      const sock = dgram.createSocket('udp4');
+      sock.bind(0, () => {
+        try { sock.setBroadcast(true); } catch (_) {}
+        const targets = new Set();
+        if (dev.last_ip && dev.last_ip !== '127.0.0.1') targets.add(dev.last_ip);
+        for (const nic of getLocalLanIps()) {
+          if (!nic.virtual) targets.add(subnetBroadcast(nic.ip, nic.netmask));
+        }
+        targets.add('255.255.255.255');
+        let pending = targets.size;
+        for (const tIp of targets) {
+          sock.send(msg, 0, msg.length, PUSH_PORT, tIp, () => {
+            pending -= 1;
+            if (pending <= 0) { try { sock.close(); } catch (_) {} }
+          });
+        }
+        setTimeout(() => { try { sock.close(); } catch (_) {} }, 1000);
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   stop() {

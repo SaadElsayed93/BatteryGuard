@@ -834,9 +834,10 @@ async function saveDevicePolicy(deviceId) {
 async function sendRemoteAlert(deviceId) {
   const msg = (document.getElementById('remoteAlertMsg').value || '').trim();
   if (!msg) return;
-  await bgHub.sendRemoteAlert(deviceId, lang === 'en' ? 'BatteryGuard Desktop Warning' : 'تحذير من BatteryGuard Desktop', msg);
+  const r = await bgHub.sendRemoteAlert(deviceId, lang === 'en' ? 'BatteryGuard Desktop Warning' : 'تحذير من BatteryGuard Desktop', msg);
   document.getElementById('remoteAlertMsg').value = '';
-  toast(lang === 'en' ? 'Warning queued for phone ✓' : 'تم تجهيز التحذير لإرساله للموبايل ✓');
+  const via = r && r.sentUsb ? ' (Wi-Fi + USB)' : ' (Wi-Fi LAN)';
+  toast(lang === 'en' ? (`Instant alert pushed to phone${via} ✓`) : (`تم إرسال الإشعار الفوري للموبايل الآن${via} ✓`));
 }
 
 async function deleteDevice(deviceId) {

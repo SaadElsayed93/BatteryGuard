@@ -237,15 +237,17 @@ class HubStore {
 
   queueRemoteAlert(deviceId, title, message) {
     const dev = this.data.devices[deviceId];
-    if (!dev) return false;
-    dev.pending_alert = {
+    if (!dev) return null;
+    const alertObj = {
+      id: 'al-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
       title: String(title || 'تنبيه من BatteryGuard Desktop').trim(),
       message: String(message || '').trim(),
       queued_at: Date.now()
     };
-    this._pushAlertLog('MANUAL', dev.alias, dev.owner, `${dev.pending_alert.title}: ${dev.pending_alert.message}`);
+    dev.pending_alert = alertObj;
+    this._pushAlertLog('MANUAL', dev.alias, dev.owner, `${alertObj.title}: ${alertObj.message}`);
     this._save();
-    return true;
+    return { device: dev, alert: alertObj };
   }
 
   removeDevice(deviceId) {

@@ -63,6 +63,55 @@ public class BatteryMonitorService extends Service {
     private long prevTotalBytes = -1;
     private long prevMobBytes = -1;
     private ConnectivityManager.NetworkCallback vpnCallback = null;
+    private volatile boolean pushListenerActive = false;
+    private java.net.DatagramSocket pushSocket = null;
+
+    private void startInstantPushListener() {
+        if (pushListenerActive) return;
+        pushListenerActive = true;
+        Thread t = new Thread(() -> {
+            try {
+                pushSocket = new java.net.DatagramSocket(LanSyncManager.PUSH_PORT);
+                pushSocket.setBroadcast(true);
+                byte[] buf = new byte[4096];
+                while (pushListenerActive && !pushSocket.isClosed()) {
+                    try {
+                        java.net.DatagramPacket pkt = new java.net.DatagramPacket(buf, buf.length);
+                        pushSocket.receive(pkt);
+                        String raw = new String(pkt.getData(), 0, pkt.getLength(), "UTF-8").trim();
+                        if (!raw.startsWith("{")) continue;
+                        org.json.JSONObject obj = new org.json.JSONObject(raw);
+                        SharedPreferences sp = getSharedPreferences("bg_prefs", MODE_PRIVATE);
+                        String myToken = sp.getString("sync_token", "");
+                        String myDevId = LanSyncManager.getOrCreateDeviceId(BatteryMonitorService.this);
+                        String tok = obj.optString("token", "");
+                        String devId = obj.optString("device_id", "");
+                        if (myToken.isEmpty() || !myToken.equals(tok)) continue;
+                        if (!devId.isEmpty() && !myDevId.equals(devId)) continue;
+
+                        String type = obj.optString("type", "");
+                        if ("REMOTE_ALERT".equals(type)) {
+                            LanSyncManager.fireRemoteAlertNotification(
+                                BatteryMonitorService.this,
+                                obj.optString("title", "تحذير من BatteryGuard Desktop"),
+                                obj.optString("message", ""),
+                                obj.optString("id", ""));
+                        } else if ("SYNC_NOW".equals(type)) {
+                            triggerBackgroundLanSync(true);
+                        }
+                    } catch (Exception ignored) {
+                        if (!pushListenerActive) break;
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                pushListenerActive = false;
+                if (pushSocket != null) { try { pushSocket.close(); } catch (Exception ignored) {} }
+            }
+        }, "bg-push-listener");
+        t.setDaemon(true);
+        t.start();
+    }
 
     private final Runnable vpnTrafficTick = new Runnable() {
         @Override
@@ -218,6 +267,7 @@ public class BatteryMonitorService extends Service {
         Intent sticky = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (sticky != null) handleBatteryUpdate(sticky, true);
         registerVpnCallback();
+        startInstantPushListener();
         handler.postDelayed(periodicTick, 10 * 60 * 1000L);
         handler.postDelayed(lanSyncTick, 4_000L);
         handler.postDelayed(vpnTrafficTick, 60_000L);
@@ -232,6 +282,8 @@ public class BatteryMonitorService extends Service {
     @Override
     public void onDestroy() {
         isRunning = false;
+        pushListenerActive = false;
+        if (pushSocket != null) { try { pushSocket.close(); } catch (Exception ignored) {} }
         try { flushVpnTrafficDelta(currentVpnState); } catch (Exception ignored) {}
         if (vpnCallback != null) {
             try {

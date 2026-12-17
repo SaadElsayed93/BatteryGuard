@@ -113,16 +113,52 @@ ipcMain.handle('update-household', (_, patch) => {
   return { ok: true };
 });
 
-ipcMain.handle('update-device-policy', (_, { deviceId, patch }) => {
+async function triggerUsbSyncAllConnected() {
+  try {
+    const st = store.getState();
+    const list = await usbSync.listUsbDevices();
+    if (!list.ok || !list.devices.length) return false;
+    let pushed = false;
+    for (const d of list.devices) {
+      if (d.state === 'device') {
+        try {
+          await usbSync.syncUsbDevice(d.serial, st.hub.port || 47830, st.hub.usb_token);
+          pushed = true;
+        } catch (_) {}
+      }
+    }
+    return pushed;
+  } catch (_) {
+    return false;
+  }
+}
+
+ipcMain.handle('update-device-policy', async (_, { deviceId, patch }) => {
   const dev = store.updateDevicePolicy(deviceId, patch || {});
   pushStateToRenderer();
+  if (dev && !dev.is_pc) {
+    if (server) server.pushUdpToDevice(dev, { type: 'SYNC_NOW' });
+    triggerUsbSyncAllConnected().catch(() => {});
+  }
   return { ok: !!dev, device: dev };
 });
 
-ipcMain.handle('send-remote-alert', (_, { deviceId, title, message }) => {
-  const ok = store.queueRemoteAlert(deviceId, title, message);
+ipcMain.handle('send-remote-alert', async (_, { deviceId, title, message }) => {
+  const res = store.queueRemoteAlert(deviceId, title, message);
   pushStateToRenderer();
-  return { ok };
+  if (!res) return { ok: false };
+  let sentWifi = false;
+  let sentUsb = false;
+  if (server && res.device && !res.device.is_pc) {
+    sentWifi = server.pushUdpToDevice(res.device, {
+      type: 'REMOTE_ALERT',
+      id: res.alert.id,
+      title: res.alert.title,
+      message: res.alert.message
+    });
+    sentUsb = await triggerUsbSyncAllConnected();
+  }
+  return { ok: true, sentWifi, sentUsb };
 });
 
 ipcMain.handle('remove-device', (_, deviceId) => {
