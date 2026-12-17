@@ -186,7 +186,8 @@ class HubStore {
         if (src.start_date && /^\d{4}-\d{2}-\d{2}$/.test(src.start_date)) dst.start_date = src.start_date;
         if (src.duration_days != null) dst.duration_days = Math.max(1, Math.min(365, Number(src.duration_days) || 30));
         if (src.quota_gb != null) dst.quota_gb = Math.max(1, Math.min(50000, Number(src.quota_gb) || 100));
-        if (src.initial_used_gb != null) dst.initial_used_gb = Math.max(0, Math.min(50000, Number(src.initial_used_gb) || 0));
+        if (src.initial_used_gb != null) dst.initial_used_gb = Math.max(-50000, Math.min(50000, Number(src.initial_used_gb) || 0));
+        if (src.calibrated_at !== undefined) dst.calibrated_at = Number(src.calibrated_at) || 0;
         if (src.warn_pct != null) dst.warn_pct = Math.max(50, Math.min(99, Number(src.warn_pct) || 80));
         if (kind === 'direct' && typeof src.include_vpn === 'boolean') dst.include_vpn = src.include_vpn;
       }

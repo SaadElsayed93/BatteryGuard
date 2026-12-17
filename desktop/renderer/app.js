@@ -356,9 +356,42 @@ async function rechargePackageToday(kind) {
     : (lang === 'en' ? 'Reset Direct Internet package start date to TODAY and offset to 0?' : 'هل شحنت باقة النت العادي النهاردة؟ سيتم ضبط تاريخ البداية لليوم وتصفير المستهلك المسبق.');
   if (!confirm(lbl)) return;
   await bgHub.updatePackages({
-    [kind]: { start_date: localTodayStr(), initial_used_gb: 0, enabled: true }
+    [kind]: { start_date: localTodayStr(), initial_used_gb: 0, calibrated_at: 0, enabled: true }
   });
   toast(lang === 'en' ? 'Package renewed from today ✓' : 'تم تجديد الباقة من النهاردة بنجاح ✓');
+}
+
+async function calibratePackageRemaining(kind) {
+  const inp = document.getElementById('calRem_' + kind);
+  if (!inp) return;
+  const remGb = parseFloat(inp.value);
+  if (isNaN(remGb) || remGb < 0) {
+    toast(lang === 'en' ? 'Enter a valid remaining GB number' : 'اكتب عدد الجيجات المتبقية بشكل صحيح');
+    return;
+  }
+  const devs = getDevicesArray();
+  const pkgs = (state && state.packages) || {};
+  const pkg = pkgs[kind] || { quota_gb: 200, start_date: localTodayStr(), duration_days: 30 };
+  let quotaGb = Number(pkg.quota_gb) || 200;
+  // If user enters remaining GB larger than current quota_gb, expand quota_gb automatically or cap cleanly
+  if (remGb > quotaGb) quotaGb = Math.ceil(remGb);
+  const u = computePackageUsage(devs, { ...pkg, quota_gb: quotaGb }, kind);
+  const trackedGb = u.trackedBytes / 1073741824;
+  const targetUsedGb = Math.max(0, quotaGb - remGb);
+  const offsetGb = Number((targetUsedGb - trackedGb).toFixed(4));
+
+  await bgHub.updatePackages({
+    [kind]: {
+      enabled: true,
+      quota_gb: quotaGb,
+      initial_used_gb: offsetGb,
+      calibrated_at: Date.now()
+    }
+  });
+  inp.value = '';
+  toast(lang === 'en'
+    ? `Synced remaining balance to ${remGb.toFixed(2)} GB ✓`
+    : `تم ضبط الرصيد المتبقي الآن على ${remGb.toFixed(2)} GB — سيُخصم تلقائياً مع كل استخدام ✓`);
 }
 
 function computePackageUsage(devs, pkg, kind) {
@@ -368,7 +401,7 @@ function computePackageUsage(devs, pkg, kind) {
   const elapsedDays = Math.max(1, daysBetween(start, today) + 1);
   const daysLeft = Math.max(0, daysBetween(today, endDate));
   const quotaBytes = Math.max(1, (Number(pkg.quota_gb) || 100) * 1073741824);
-  const initBytes = Math.max(0, (Number(pkg.initial_used_gb) || 0) * 1073741824);
+  const initBytes = (Number(pkg.initial_used_gb) || 0) * 1073741824;
 
   const perDevice = [];
   let trackedBytes = 0;
@@ -395,7 +428,7 @@ function computePackageUsage(devs, pkg, kind) {
   }
   perDevice.sort((a, b) => b.bytes - a.bytes);
 
-  const totalUsed = trackedBytes + initBytes;
+  const totalUsed = Math.max(0, trackedBytes + initBytes);
   const remaining = Math.max(0, quotaBytes - totalUsed);
   const pct = Math.min(100, (totalUsed * 100) / quotaBytes);
   const avgDaily = totalUsed / elapsedDays;
@@ -510,7 +543,19 @@ function renderDualPackages(devs) {
       </div>
 
       <div class="stack-bar" style="height:12px;">${segs.join('')}</div>
-      ${u.initBytes > 0 ? `<div style="font-size:10.5px;color:var(--muted);margin-top:5px;">+ ${lang==='en'?'Pre-used offset:':'مستهلك مسبقاً قبل التتبع:'} <strong class="num">${fmtBytes(u.initBytes)}</strong> • ${lang==='en'?'Tracked live:':'المتتبع فعلياً:'} <strong class="num">${fmtBytes(u.trackedBytes)}</strong></div>` : ''}
+
+      <!-- INSTANT REMAINING GB CALIBRATION (FROM ISP / CONFIG PANEL) -->
+      <div style="margin-top:10px;padding:8px 10px;border-radius:10px;background:#0B0F17;border:1px solid var(--border);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:11.5px;color:var(--muted);font-weight:700;flex:1;min-width:130px;">
+          🎯 ${lang==='en'?'Sync Remaining Now (from ISP):':'ضبط المتبقي الآن (من موقع الشركة):'}
+          ${pkg.calibrated_at ? `<span style="color:#34D399;font-size:10.5px;"> • ✓ ${fmtAgo(pkg.calibrated_at)}</span>` : ''}
+        </span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <input type="number" id="calRem_${kind}" step="0.1" min="0" max="50000" placeholder="${(u.remaining/1073741824).toFixed(1)} GB" style="width:96px;padding:5px 8px;font-size:12px;text-align:center;">
+          <button class="btn primary sm" onclick="calibratePackageRemaining('${kind}')">${lang==='en'?'Sync ✓':'ضبط ✓'}</button>
+        </div>
+      </div>
+
       ${chips ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${chips}</div>` : `<div style="font-size:11px;color:var(--muted);margin-top:7px;">${lang==='en'?'Live usage since recharge date will accumulate here automatically.':'الاستهلاك الفعلي بداية من تاريخ الشحن هيتجمّع هنا تلقائياً مع كل مزامنة.'}</div>`}
     </div>`;
   };
@@ -532,7 +577,8 @@ function renderDualPackages(devs) {
     </div>` : '';
 
   const bodyEl = document.getElementById('dualPackagesBody');
-  if (bodyEl) {
+  const activeId = document.activeElement && document.activeElement.id;
+  if (bodyEl && activeId !== 'calRem_direct' && activeId !== 'calRem_config') {
     bodyEl.innerHTML = summaryStrip + `<div class="grid2" style="margin-bottom:0;">
       ${renderOne('direct', dir, uDir, '#38BDF8', lang==='en'?'🌐 Direct Internet Package':'🌐 باقة النت العادي', dir.include_vpn ? (lang==='en'?'All Wi-Fi':'كل الـ Wi-Fi') : (lang==='en'?'Direct Only':'عادي فقط'))}
       ${renderOne('config', cfg, uCfg, '#A78BFA', lang==='en'?'🔒 Config / VPN Package':'🔒 باقة الكونفيج (Karing/V2Ray)', 'VPN / Config')}
