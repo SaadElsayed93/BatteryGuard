@@ -866,14 +866,88 @@ function renderDeviceInspector() {
     </div>`;
   };
 
-  // Apps list (supports Today, Yesterday, 7D, Month, and Custom Date Range aggregated from apps_by_day!)
+  // Apps list (supports 1h, 2h, 6h, 12h rolling deltas + Today, Yesterday, 7D, Month, and Custom Date Range!)
   const byDay = net.apps_by_day || {};
   const availDates = Object.keys(byDay).sort();
   if (!devAppFrom && availDates.length) devAppFrom = availDates[Math.max(0, availDates.length - 3)];
   if (!devAppTo && availDates.length) devAppTo = availDates[availDates.length - 1];
 
   let rawApps = [];
-  if (devAppPeriod === 'today') {
+  let windowNote = '';
+  const hourPeriods = { '1h': 1, '2h': 2, '6h': 6, '12h': 12 };
+
+  if (hourPeriods[devAppPeriod]) {
+    const hrs = hourPeriods[devAppPeriod];
+    const now = Date.now();
+    const targetTs = now - hrs * 3600 * 1000;
+    const snaps = Array.isArray(d.recent_snapshots) ? d.recent_snapshots : [];
+    const curTodayApps = net.apps_today || [];
+    const todayKey = localTodayStr();
+
+    if (!snaps.length) {
+      windowNote = lang === 'en'
+        ? 'Hourly snapshots just started — check back after next sync (~3 min).'
+        : 'بدأ تسجيل اللقطات بالساعات الآن — هيظهر السحب خلال دقايق مع المزامنة الجاية.';
+      rawApps = [];
+    } else {
+      // Find snapshot closest to targetTs (preferring <= targetTs, else oldest available)
+      let base = snaps[0];
+      for (const s of snaps) {
+        if (s.ts <= targetTs) base = s;
+        else break;
+      }
+      const spanMin = Math.max(1, Math.round((now - base.ts) / 60000));
+      const baseTime = new Date(base.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      windowNote = lang === 'en'
+        ? `Tracked window: ${baseTime} → Now (${spanMin < 60 ? spanMin + 'm' : (spanMin / 60).toFixed(1) + 'h'})`
+        : `النطاق المسجّل: من ${baseTime} حتى الآن (${spanMin < 60 ? spanMin + ' دقيقة' : (spanMin / 60).toFixed(1) + ' ساعة'})`;
+
+      // If snapshot is from yesterday, include remaining yesterday bytes (last yesterday snap - base) + today's apps
+      let yestEnd = null;
+      if (base.day !== todayKey) {
+        for (let i = snaps.length - 1; i >= 0; i--) {
+          if (snaps[i].day === base.day) { yestEnd = snaps[i]; break; }
+        }
+      }
+
+      const curMap = {};
+      for (const a of curTodayApps) {
+        curMap[a.pkg || a.name] = a;
+      }
+      const allKeys = new Set([
+        ...Object.keys(curMap),
+        ...Object.keys(base.apps || {}),
+        ...(yestEnd ? Object.keys(yestEnd.apps || {}) : [])
+      ]);
+
+      for (const k of allKeys) {
+        const cur = curMap[k];
+        const b = (base.apps && base.apps[k]) || { w: 0, m: 0, b: 0, r: 0, x: 0, t: 0 };
+        let w = 0, m = 0, bg = 0, rx = 0, tx = 0;
+        if (base.day === todayKey) {
+          w = Math.max(0, (cur ? (cur.wifi || 0) : 0) - (b.w || 0));
+          m = Math.max(0, (cur ? (cur.mobile || 0) : 0) - (b.m || 0));
+          bg = Math.max(0, (cur ? (cur.bg || 0) : 0) - (b.b || 0));
+          rx = Math.max(0, (cur ? (cur.rx || 0) : 0) - (b.r || 0));
+          tx = Math.max(0, (cur ? (cur.tx || 0) : 0) - (b.x || 0));
+        } else {
+          const ye = (yestEnd && yestEnd.apps && yestEnd.apps[k]) || b;
+          w = Math.max(0, (ye.w || 0) - (b.w || 0)) + (cur ? (cur.wifi || 0) : 0);
+          m = Math.max(0, (ye.m || 0) - (b.m || 0)) + (cur ? (cur.mobile || 0) : 0);
+          bg = Math.max(0, (ye.b || 0) - (b.b || 0)) + (cur ? (cur.bg || 0) : 0);
+          rx = Math.max(0, (ye.r || 0) - (b.r || 0)) + (cur ? (cur.rx || 0) : 0);
+          tx = Math.max(0, (ye.x || 0) - (b.x || 0)) + (cur ? (cur.tx || 0) : 0);
+        }
+        const tot = w + m;
+        if (tot < 16384) continue; // ignore < 16 KB jitter
+        rawApps.push({
+          pkg: cur ? cur.pkg : k,
+          name: (cur && cur.name) || b.n || k,
+          wifi: w, mobile: m, bg, rx, tx, total: tot
+        });
+      }
+    }
+  } else if (devAppPeriod === 'today') {
     rawApps = net.apps_today || [];
   } else if (devAppPeriod === 'yesterday') {
     rawApps = net.apps_yesterday || (availDates.length >= 2 ? byDay[availDates[availDates.length - 2]] : []) || [];
@@ -1118,11 +1192,15 @@ function renderDeviceInspector() {
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <span class="card-title">📲 ${lang==='en'?'Full Per-App Network Consumption':'تفاصيل استهلاك كل التطبيقات على هذا الجهاز'}</span>
           <div class="chip-row">
+            <button class="chip ${devAppPeriod==='1h'?'active':''}" onclick="devAppPeriod='1h';renderDeviceInspector()">${lang==='en'?'1h':'آخر ساعة'}</button>
+            <button class="chip ${devAppPeriod==='2h'?'active':''}" onclick="devAppPeriod='2h';renderDeviceInspector()">${lang==='en'?'2h':'ساعتين'}</button>
+            <button class="chip ${devAppPeriod==='6h'?'active':''}" onclick="devAppPeriod='6h';renderDeviceInspector()">${lang==='en'?'6h':'6 ساعات'}</button>
+            <button class="chip ${devAppPeriod==='12h'?'active':''}" onclick="devAppPeriod='12h';renderDeviceInspector()">${lang==='en'?'12h':'12 ساعة'}</button>
             <button class="chip ${devAppPeriod==='today'?'active':''}" onclick="devAppPeriod='today';renderDeviceInspector()">${lang==='en'?'Today':'اليوم'}</button>
             <button class="chip ${devAppPeriod==='yesterday'?'active':''}" onclick="devAppPeriod='yesterday';renderDeviceInspector()">${lang==='en'?'Yesterday':'أمس'}</button>
-            <button class="chip ${devAppPeriod==='7d'?'active':''}" onclick="devAppPeriod='7d';renderDeviceInspector()">${lang==='en'?'Last 7 Days':'آخر 7 أيام'}</button>
-            <button class="chip ${devAppPeriod==='month'?'active':''}" onclick="devAppPeriod='month';renderDeviceInspector()">${lang==='en'?'This Month':'هذا الشهر'}</button>
-            <button class="chip ${devAppPeriod==='custom'?'active':''}" onclick="devAppPeriod='custom';renderDeviceInspector()">📅 ${lang==='en'?'Custom Range':'فترة مخصصة'}</button>
+            <button class="chip ${devAppPeriod==='7d'?'active':''}" onclick="devAppPeriod='7d';renderDeviceInspector()">${lang==='en'?'7 Days':'7 أيام'}</button>
+            <button class="chip ${devAppPeriod==='month'?'active':''}" onclick="devAppPeriod='month';renderDeviceInspector()">${lang==='en'?'Month':'الشهر'}</button>
+            <button class="chip ${devAppPeriod==='custom'?'active':''}" onclick="devAppPeriod='custom';renderDeviceInspector()">📅 ${lang==='en'?'Custom':'مخصص'}</button>
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1137,6 +1215,7 @@ function renderDeviceInspector() {
           </select>
         </div>
       </div>
+      ${windowNote ? `<div style="font-size:11.5px;color:#7DD3FC;margin-bottom:10px;padding:6px 10px;border-radius:8px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.2);">⏱ ${esc(windowNote)}</div>` : ''}
       ${devAppPeriod === 'custom' ? `
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--card2);padding:10px 12px;border-radius:11px;margin-bottom:12px;">
           <span style="font-size:12px;font-weight:700;color:var(--muted);">${lang==='en'?'From:':'من تاريخ:'}</span>

@@ -214,6 +214,36 @@ class HubStore {
       };
     }
 
+    // Record compact 10-minute rolling snapshots of apps_today for 1h / 2h / 6h / 12h filtering
+    if (Array.isArray(net.apps_today) && net.apps_today.length > 0) {
+      if (!Array.isArray(dev.recent_snapshots)) dev.recent_snapshots = [];
+      const now = Date.now();
+      const lastSnap = dev.recent_snapshots[dev.recent_snapshots.length - 1];
+      const sameDay = lastSnap && lastSnap.day === tKey;
+      if (!lastSnap || !sameDay || (now - lastSnap.ts) >= 10 * 60 * 1000) {
+        const appsMap = {};
+        for (const a of net.apps_today.slice(0, 25)) {
+          const k = a.pkg || a.name;
+          if (!k) continue;
+          appsMap[k] = {
+            n: a.name || k,
+            w: a.wifi || 0,
+            m: a.mobile || 0,
+            b: a.bg || 0,
+            r: a.rx || 0,
+            x: a.tx || 0,
+            t: a.total || ((a.wifi || 0) + (a.mobile || 0))
+          };
+        }
+        dev.recent_snapshots.push({ ts: now, day: tKey, apps: appsMap });
+        const cutoff = now - 15 * 3600 * 1000;
+        dev.recent_snapshots = dev.recent_snapshots.filter(s => s && s.ts >= cutoff);
+        if (dev.recent_snapshots.length > 96) {
+          dev.recent_snapshots = dev.recent_snapshots.slice(-96);
+        }
+      }
+    }
+
     // Prune older than 90 days
     const keys = Object.keys(dev.daily_ledger).sort();
     if (keys.length > 90) {
