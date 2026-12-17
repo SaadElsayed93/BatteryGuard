@@ -1,82 +1,92 @@
-# BatteryGuard v1.2 ⚡🛡️
+# BatteryGuard ⚡🛡️ — Android Monitor + Desktop Hub
 
-**Ultra-lightweight (~68 KB) Native Android Battery, App Drain & Network Usage Monitor — 100% Offline, Zero Trackers, Zero Gradle Bloat.**
+**Ultra-lightweight (~118 KB) Native Android Battery, App Drain & Network/VPN Monitor + Standalone Windows Electron Desktop Hub — 100% Local LAN Privacy, Zero Cloud Servers, Zero Trackers, Zero Gradle Bloat.**
 
-تطبيق أندرويد خفيف جداً (**~68 كيلوبايت فقط**) لمراقبة استهلاك البطارية وصحتها، وتحليل استهلاك التطبيقات، وتتبع استهلاك الإنترنت (**Wi-Fi و Mobile Data**) والباقة اليومية والشهرية بدقة من نظام الأندرويد نفسه — **بدون إنترنت، بدون إعلانات، بدون أي سيرفرات خارجية**.
+منظومة **BatteryGuard** المتكاملة لمراقبة البطارية واستهلاك الإنترنت والباقات لجميع أجهزة البيت:
+- 📱 **تطبيق الأندرويد (`v1.4.1` — `~118 KB` فقط بدون Gradle):** يراقب البطارية وصحتها، واستهلاك التطبيقات، واستهلاك الإنترنت (**Wi-Fi و Mobile Data**) مع تتبع لحظي حقيقي لاستهلاك **الكونفيج (`Karing / V2Ray / VPN`) vs النت العادي**، وويدجتات OLED للشاشة الرئيسية، ومقارنة الأيام ودورات الشحن، وتحديث لاسلكي تلقائي (LAN OTA).
+- 💻 **تطبيق الديسكتوب المستقل (`Desktop Hub v1.5.1` — Electron + مثبّت Windows `.exe`):** يربط كل موبايلات البيت على الواي فاي المحلي أو كابل USB + يراقب استهلاك اللاب/الكمبيوتر نفسه، مع **إدارة الباقات المزدوجة** (باقة النت العادي + باقة الكونفيج بتواريخ شحن منفصلة وضبط فوري للمتبقي من موقع الشركة)، وترتيب أكثر جهاز استهلاكًا، ومراجعة استهلاك كل تطبيق بالتاريخ، والتحكم عن بُعد في حدود النت وإرسال تحذيرات فورية لشاشات الموبايلات!
 
-![Version](https://img.shields.io/badge/Version-1.2-10B981)
-![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--34)-3DDC84?logo=android&logoColor=white)
-![Size](https://img.shields.io/badge/APK%20Size-~68%20KB-0EA5E9)
-![Offline](https://img.shields.io/badge/Privacy-100%25%20Offline%20(No%20INTERNET%20Permission)-10B981)
+![Android Version](https://img.shields.io/badge/Android%20APK-v1.4.1%20(~118%20KB)-10B981?logo=android&logoColor=white)
+![Desktop Hub](https://img.shields.io/badge/Desktop%20Hub-v1.5.1%20(Windows%20.exe)-38BDF8?logo=electron&logoColor=white)
+![Android API](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--34)-3DDC84)
+![Privacy](https://img.shields.io/badge/Privacy-100%25%20Local%20LAN%20Only%20(No%20Cloud)-A78BFA)
 ![License](https://img.shields.io/badge/License-MIT-F59E0B)
 
 ---
 
-## 🚀 What's New in v1.2
+## ✨ Highlights / أبرز المميزات
 
-- **🧠 Smart On-Device Insights Card (التشخيص الذكي):** Automatically highlights today's top data hog, top hidden background-data app, most used app, 24h thermal check, and 20–80% charging habit — 100% locally on-device.
-- **🎯 Data Quota Guard (مراقب الباقة):** Visual progress bars for **Daily Mobile Data (MB)** & **Monthly Wi-Fi Quota (GB)** plus an automatic background notification when your daily Mobile Data limit is exceeded.
-- **🕵️ Foreground vs. Background Network Split + Upload/BG Sorting:** Uses Android's `NetworkStats.Bucket.getState()` to expose silent background data usage (`BG`) right on app rows & inside the App Detail Bottom Sheet, with sort pills for **Total / Download ↓ / Upload ↑ / Background**.
-- **📊 Dual-Mode History Chart & 24-Hour Drain Pattern:** Toggle between **`% / °C`** and **`W / mA`** curves with touch-scrubbing, plus a **24-hour drain bar profile** (`00h–23h`) showing peak drain hours.
-- **⚡ Charger Benchmark & 20%–80% Battery Protection:** Live charging speed (`%/hr`), Turbo/Fast/Standard/Slow-Cable verdict, plus configurable **Low-Battery Reminder (20%)** alongside **Charge Limit Alarm (80%)**.
-- **🎨 3 OLED Accent Themes & Instant Tab Caching:** Choose **Emerald**, **Sky Blue**, or **Violet** accent themes, compact status notification toggle, instant 30s tab caching, search clear (`×`) buttons, and a floating scroll-to-top button.
-
----
-
-## ✨ Core Features / المميزات الرئيسية
-
-### 1. ⚡ Live Battery Dashboard (اللوحة الرئيسية)
-- Real-time **battery %**, **current (mA)**, **power (W)**, **voltage (V)**, **temperature (°C)**, **charging speed classification** (`Turbo / Fast / Standard / Slow Cable`), and **live charger benchmark strip**.
-- **Live Wattage Sparkline**, **Real-Time Download/Upload Speed** (`TrafficStats`), and **Smart Insights**.
-- Real kernel-backed **Deep Sleep %** (`SystemClock.elapsedRealtime()` vs `uptimeMillis()`).
-
-### 2. 📈 History, Multi-Filter Analytics & Dual-Mode Charts (السجل والإحصائيات)
-- WAL-mode SQLite logger (`BatteryMonitorService`) with 45-day retention and zero-loss DB migrations.
-- Touch-scrubbing SVG chart (**`% / °C`** & **`W / mA`** modes) + Donut breakdown + **24-hour drain pattern**.
-- Filters: `Since Unplug` / `Today` / `Yesterday` / `6h` / `24h` / `7d` / `30d` / `Custom`, plus mode/network/anomaly filters.
-
-### 3. 🌐 Per-App Network Usage & Quota Guard (الإنترنت والباقة)
-- Queries Android's native **`NetworkStatsManager`** 24/7 — accurate even when BatteryGuard is closed.
-- Separate **Wi-Fi vs. Mobile Data** totals, **Download (↓) / Upload (↑)**, and **Foreground vs. Background** split.
-- **Quota Guard** progress bars + sort by **Total / Download / Upload / Background**.
-- Tap any app for a **Bottom Sheet** with full stats and a 1-tap shortcut to **Android App Info**.
-
-### 4. 📱 Apps & Drain Analysis (استهلاك التطبيقات)
-- Exact **`UsageEvents`** for short windows (`<= 24h`) and `UsageStatsManager` for multi-day windows (`7d` / `30d`), with 48px WebP icon caching.
-
-### 5. 🛡️ Battery Health, Themes, Alerts & Export (الصحة والإعدادات)
-- **AccuBattery-style effective capacity estimator (mAh & Health %)** from hardware `BATTERY_PROPERTY_CHARGE_COUNTER`.
-- **3 OLED Themes**, **20%–80% Charge Alerts**, **Overheat Alert**, **Daily Mobile Quota Alert**, and **Compact Notification** toggle.
-- Live diagnostic badges (`Monitor Running`, `Usage Access`, `Doze Exempt`) + 1-tap **MIUI Autostart** shortcut.
-- One-tap **JSON & CSV export** to `Downloads/` via `MediaStore` (zero storage permissions needed).
+### 💻 BatteryGuard Desktop Hub (`v1.5.1` — Windows Electron App)
+- **📦 Dual Package Manager (إدارة الباقات المزدوجة):** Track **Direct Home Internet** and **VPN/Config (`Karing / V2Ray`)** packages independently with separate **Recharge Dates**, **Package Sizes (GB)**, **Validity Days**, **Daily Burn Rate**, and **Grand Total Remaining GB**.
+- **🎯 Instant ISP Balance Calibration (ضبط المتبقي من موقع الشركة):** Type the exact remaining GB shown on your ISP/Config website right now — Desktop Hub auto-calibrates and subtracts live consumption across the PC + all family phones in real time!
+- **🖥️ Built-in Windows PC / Laptop Self-Monitor:** Tracks your own Windows PC's Wi-Fi/Ethernet and **VPN TUN adapters** (`Karing TUN`, `V2Ray`, `Wintun`, `WireGuard`, etc.) + laptop battery, right alongside all linked phones in the Leaderboard & Household Quota!
+- **🏆 Multi-Phone Leaderboard & Per-App Date Filters:** Name every device + assign an **Owner Name**, rank top consumers, and inspect any phone's complete per-app usage across **Today**, **Yesterday**, **Last 7 Days**, **This Month**, or any **Custom Date Range** (14-day per-day snapshots).
+- **⚙️ Remote 4-Tier Quota Control & Instant `<1s` Push Warnings:** Toggle & push **Daily/Monthly Wi-Fi & Mobile limits** + send custom **Heads-Up Warning Notifications** directly to any phone screen in `< 1 second` over local Wi-Fi UDP (`:47832`) or USB!
+- **🔗 Zero-Touch Home Auto-Link + USB ADB Sync & Installer:** Smart subnet matching across **2.4 GHz / 5 GHz / Ethernet LAN** (automatically ignores VPN/virtual adapters), **DHCP Auto-Reconnect**, optional 1-switch **Zero-Touch Auto-Link** (no PIN/IP typing), 1-click **Windows Firewall** helper, plus instant **USB ADB Sync & 1-Click APK Installer**.
+- **🚀 Local Wi-Fi LAN OTA Updater:** Push new Android APK updates wirelessly to every linked phone in 1 click (SHA-256 verified) or load any custom `.apk` file.
 
 ---
 
-## 🔒 Privacy First (الخصوصية أولاً)
+### 📱 BatteryGuard Android App (`v1.4.1` — Pure Java, Zero Gradle)
+- **🖼️ Stylish OLED Home-Screen Widgets (`4×2` Pro Card & `4×1` Mini Bar):** Live battery `%`, temp `°C`, wattage `W`, current `mA`, today's Wi-Fi & Mobile usage, billing-cycle quota bar, and tap-to-refresh.
+- **🔒 Real-Time VPN/Config vs. Direct SQLite Ledger (`DB v3`):** Uses `ConnectivityManager.NetworkCallback` on `TRANSPORT_VPN` + real-time kernel `TrafficStats` to accurately split **Config ON (`Karing / V2Ray / HTTP Injector`)** vs. **Direct (VPN OFF)** traffic — completely solving Android 10+ `NetworkStatsService.migrateTun()` misattribution!
+- **📊 Battery Drain Comparison (Days & Charge Cycles):** Side-by-side comparison of any 2 recorded days or 2 discharge cycles with dual-overlay SVG curves and green/red delta badges (`Total Drain`, `SoT`, `Screen-On/Standby Rates`, `Deep Sleep`, `Peak Temp`, and `Network Data`).
+- **🎯 Flexible 4-Tier Data Quota Guard:** Toggleable **Daily Wi-Fi**, **Monthly Wi-Fi**, **Daily Mobile**, and **Monthly Mobile** quotas with customizable **Early Warning %** (e.g. 80% + 100%) and **Billing Renewal Day (1–28)** — editable right on the Network tab, Settings, or remotely from Desktop Hub.
+- **🚀 Wireless LAN OTA Self-Updater:** Automatically pre-downloads signed updates over home Wi-Fi with SHA-256 verification, shows both an instant notification AND a persistent glowing **In-App Update Banner** if missed.
+- **⚡ Deep Battery & Network Diagnostics:**
+  - Live wattage sparkline, charger speed benchmark (`Turbo / Fast / Standard / Slow Cable`), **20%–80% battery health alerts**, overheat alarm, and **AccuBattery-style effective capacity (mAh & Health %)**.
+  - Real kernel **Deep Sleep %**, dual-mode touch-scrubbing chart (`% / °C` & `W / mA`), 24-hour drain heatmap, Smart Insights, Foreground vs. Background network split, 3 OLED themes (`Emerald / Sky / Violet`), full **Arabic (RTL) & English (LTR)** UI, and 1-tap **JSON/CSV export** via `MediaStore`.
 
-- **No `INTERNET` permission** in `AndroidManifest.xml` — physically incapable of sending data off your phone.
-- `android:usesCleartextTraffic="false"` and 100% local SQLite storage.
-- Zero third-party SDKs, zero analytics, zero ads.
+---
+
+## 🔒 Privacy & Local-Only Security (الخصوصية أولاً)
+
+- **Zero Cloud Servers / Zero Analytics / Zero Ads:** BatteryGuard NEVER connects to any external internet server.
+- **Strict RFC1918 LAN Guard:** `LanSyncManager.isAllowedLocalHost()` physically blocks every public IP/domain and allows ONLY private local network addresses (`192.168.x.x`, `10.x.x.x`, `172.16-31.x.x`, and `127.0.0.1` for USB `adb reverse`).
+- **Local-Subnet Firewall Rule:** `Open_Firewall.bat` restricts inbound Desktop Hub ports (`47830 TCP` & `47831 UDP`) strictly to `remoteip=localsubnet`.
+- **Authenticated Pairing & SHA-256 OTA:** Every phone uses a per-device auth token, and LAN OTA APKs are verified by SHA-256 + identical APK signing certificate before install.
 
 ---
 
 ## 🛠️ Building from Source
 
-```bash
-python build.py            # Generates signed build/BatteryGuard.apk (~68 KB)
-python build.py --install  # Builds, installs via ADB, grants permissions & launches
+### 1. Android APK (Zero Gradle — ~5 seconds!)
+```powershell
+python build.py            # Outputs dist/BatteryGuard-v<ver>.apk + dist/BatteryGuard.apk + dist/apk_meta.json
+python build.py --install  # Builds, installs over USB ADB, grants UsageStats/Background/Doze & launches
 ```
+**Prerequisites:** Python 3.8+, JDK 11+, Android SDK (`platforms;android-34` + `build-tools;34.0.0`).
 
-### Prerequisites
-- **Python 3.8+**, **JDK 11+**, **Android SDK** (`platforms;android-34` + `build-tools;34.0.0`, set `ANDROID_HOME`).
+### 2. Windows Desktop Hub (Electron + NSIS `.exe` Installer)
+```powershell
+cd desktop
+npm install
+npm start          # Launch Desktop Hub in dev mode
+npm run build:win  # Builds standalone Windows installer -> dist/BatteryGuard-Desktop-Hub-Setup-<ver>.exe
+```
+> **Windows Firewall Note:** If your home Wi-Fi is marked `Public` on Windows, run **[Open_Firewall.bat](Open_Firewall.bat)** as Administrator once (or click **Open Firewall** inside the Desktop Hub Connect tab) so phones on 2.4 GHz / 5 GHz / LAN can sync automatically.
 
 ---
 
-## 📲 Installation & MIUI Background Tip
+## 📲 Quick Setup for Home Phones
 
-1. Install `BatteryGuard.apk` (signed with the same key as v1.0/v1.1 — updates cleanly without losing history).
-2. Grant **Usage Access**: **Settings → Apps → Special app access → Usage access → BatteryGuard → Allow**.
-3. **Xiaomi / MIUI / HyperOS:** Open **Health tab → MIUI Autostart** (`التشغيل التلقائي`) and set **Battery Saver → No restrictions** (`بدون قيود`).
+1. Install **`BatteryGuard-Desktop-Hub-Setup-1.5.1.exe`** on your Windows PC and open it.
+2. Run **`Open_Firewall.bat`** once (Run as Administrator) and keep **Zero-Touch Auto-Link** ON while connecting family phones.
+3. Install **`BatteryGuard-v1.4.1.apk`** on each Android phone, grant **Usage Access** (`الوصول للاستخدام`), and enable **Autostart / No Battery Restrictions** on Xiaomi/MIUI.
+4. Phones automatically appear in Desktop Hub over home Wi-Fi! Name each phone, assign its owner, configure your **Direct & Config Recharge Dates / Remaining GB**, then switch **Auto-Link OFF** for extra security.
+
+---
+
+## 📜 Release History
+
+- **`v1.5.1` (Desktop Hub):** Live ISP **Remaining-GB Calibration** on both Direct & Config packages (`841f45b`).
+- **`v1.5.0` (Desktop Hub):** **Dual Package Manager** (separate Direct Internet & VPN/Config recharge dates, sizes, validity, daily burn rate, grand total remaining) + automatic 90-day `daily_ledger` (`8e9a971`).
+- **`v1.4.2` (Desktop Hub):** **Sync All Now** button, owner-first sidebar cards & dark OLED scrollbars (`ba24f95`).
+- **`v1.4.0`–`v1.4.1`:** **Local Wi-Fi LAN OTA Self-Updater** (`ApkFileProvider` + `OtaUpdater`, SHA-256 verification, push notification + persistent in-app Update banner, dynamic Desktop version labels, versioned APK output `BatteryGuard-v<ver>.apk`).
+- **`v1.3.0`–`v1.3.2`:** OLED Home-Screen Widgets (`4×2` & `4×1`), Battery Drain Comparison (Days & Charge Cycles), 4-Tier Toggleable Data Quotas, Real-Time SQLite v3 **VPN/Config vs. Direct** ledger, **Electron Desktop Hub** with Windows PC Self-Monitor, 14-day per-app date filters, and instant `<1s` Wi-Fi UDP + USB push alerts.
+- **`v1.2.0`:** Smart Insights, Data Quota Guard, FG/BG network split, dual-mode `W / mA` chart, 24h drain pattern, 20%–80% alerts, 3 OLED themes & Developer Contact card.
+- **`v1.1.0`:** Async `ExecutorService`, WAL SQLite v2, real kernel Deep Sleep, `UsageEvents`, WebP icons, touch-scrubbing chart, App Detail Bottom Sheet, AR/EN i18n & `MediaStore` JSON/CSV export.
+- **`v1.0.0`:** Initial ultra-lightweight (~44 KB) 5-tab Battery, App Drain & Network Usage monitor.
 
 ---
 
