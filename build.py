@@ -233,7 +233,7 @@ def build_apk() -> pathlib.Path:
 
     run([apksigner, "verify", "--verbose", str(final_apk)], env=tool_env)
 
-    # Copy ready APK to dist/BatteryGuard.apk & write apk_meta.json for LAN OTA
+    # Copy ready APK to dist/BatteryGuard.apk AND versioned dist/BatteryGuard-v<ver>.apk
     DIST.mkdir(exist_ok=True)
     dist_apk = DIST / "BatteryGuard.apk"
     shutil.copy2(final_apk, dist_apk)
@@ -243,10 +243,13 @@ def build_apk() -> pathlib.Path:
     m_name = re.search(r'android:versionName="([^"]+)"', manifest_txt)
     ver_code = int(m_code.group(1)) if m_code else 1
     ver_name = m_name.group(1) if m_name else "1.0"
+    versioned_apk = DIST / f"BatteryGuard-v{ver_name}.apk"
+    shutil.copy2(final_apk, versioned_apk)
     sha256 = hashlib.sha256(dist_apk.read_bytes()).hexdigest()
     meta = {
         "versionName": ver_name,
         "versionCode": ver_code,
+        "filename": versioned_apk.name,
         "sha256": sha256,
         "size": dist_apk.stat().st_size,
         "builtAt": int(time.time() * 1000),
@@ -254,7 +257,7 @@ def build_apk() -> pathlib.Path:
     (DIST / "apk_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
     size_kb = dist_apk.stat().st_size / 1024
-    print(f"\nSUCCESS: Built {dist_apk} ({size_kb:.1f} KB, v{ver_name} code={ver_code})")
+    print(f"\nSUCCESS: Built {versioned_apk} & {dist_apk} ({size_kb:.1f} KB, v{ver_name} code={ver_code})")
     return dist_apk
 
 
