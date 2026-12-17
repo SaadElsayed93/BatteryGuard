@@ -429,6 +429,13 @@ public class LanSyncManager {
                                 alert.optString("id", ""));
                     }
                 }
+                if (resp.has("latest_apk")) {
+                    JSONObject latestApk = resp.optJSONObject("latest_apk");
+                    boolean pushNotify = resp.optBoolean("pending_update_notify", false);
+                    if (latestApk != null) {
+                        new Thread(() -> OtaUpdater.handleAdvertisedUpdate(ctx, latestApk, pushNotify)).start();
+                    }
+                }
                 BatteryWidgetProvider.updateAllWidgets(ctx);
                 out.put("ok", true);
                 out.put("synced_at", now);
@@ -465,7 +472,8 @@ public class LanSyncManager {
         root.put("brand", Build.MANUFACTURER);
         root.put("model", Build.MODEL);
         root.put("android_ver", Build.VERSION.RELEASE);
-        root.put("app_ver", "1.3");
+        root.put("app_ver", OtaUpdater.getCurrentVersionName(ctx));
+        root.put("app_code", OtaUpdater.getCurrentVersionCode(ctx));
         root.put("transport", transport == null ? "WIFI" : transport);
         root.put("ts", now);
         root.put("usage_granted", QuotaHelper.hasUsagePermission(ctx));

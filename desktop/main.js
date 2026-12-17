@@ -22,7 +22,8 @@ function getSnapshot() {
   const st = store.getState();
   return {
     ...st,
-    lan_ips: getLocalLanIps()
+    lan_ips: getLocalLanIps(),
+    ota_apk: usbSync.getApkMeta(st.hub.custom_apk_path, st.hub.custom_apk_ver, st.hub.custom_apk_code)
   };
 }
 
@@ -34,7 +35,7 @@ function createWindow() {
     minWidth: 980,
     minHeight: 660,
     backgroundColor: '#0B0F17',
-    title: 'BatteryGuard Desktop Hub v1.3',
+    title: 'BatteryGuard Desktop Hub v1.4',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
     webPreferences: {
@@ -260,4 +261,52 @@ ipcMain.handle('setup-firewall', () => {
       else resolve({ ok: true });
     });
   });
+});
+
+ipcMain.handle('ota-pick-apk', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+    title: 'اختر ملف BatteryGuard.apk للتوزيع اللاسلكي',
+    filters: [{ name: 'Android APK', extensions: ['apk'] }],
+    properties: ['openFile']
+  });
+  if (canceled || !filePaths || !filePaths.length) return { ok: false, canceled: true };
+  const chosen = filePaths[0];
+  const st = store.getState();
+  const curMeta = usbSync.getApkMeta(st.hub.custom_apk_path, st.hub.custom_apk_ver, st.hub.custom_apk_code);
+  const nextCode = Math.max((curMeta.versionCode || 6) + 1, 7);
+  store.updateHubSettings({
+    custom_apk_path: chosen,
+    custom_apk_ver: path.basename(chosen, '.apk'),
+    custom_apk_code: nextCode
+  });
+  pushStateToRenderer();
+  return { ok: true, meta: usbSync.getApkMeta(chosen, path.basename(chosen, '.apk'), nextCode) };
+});
+
+ipcMain.handle('ota-push', async (_, deviceId) => {
+  const st = store.getState();
+  const meta = usbSync.getApkMeta(st.hub.custom_apk_path, st.hub.custom_apk_ver, st.hub.custom_apk_code);
+  if (!meta.available) return { ok: false, error: 'APK_NOT_FOUND' };
+
+  const targets = deviceId
+    ? [st.devices[deviceId]].filter(d => d && !d.is_pc)
+    : Object.values(st.devices).filter(d => d && !d.is_pc);
+
+  let count = 0;
+  for (const dev of targets) {
+    dev.pending_update_notify = true;
+    if (server) {
+      server.pushUdpToDevice(dev, {
+        type: 'APP_UPDATE',
+        versionName: meta.versionName,
+        versionCode: meta.versionCode,
+        sha256: meta.sha256,
+        size: meta.size
+      });
+    }
+    count++;
+  }
+  store._save();
+  pushStateToRenderer();
+  return { ok: true, count, versionName: meta.versionName, versionCode: meta.versionCode };
 });

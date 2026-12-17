@@ -1,6 +1,6 @@
 {
   "name": "batteryguard-desktop",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "BatteryGuard Desktop Hub — Multi-Phone & PC Network, VPN/Config & Battery Monitor",
   "main": "main.js",
   "author": "Eng. Saad Elsayed Saad",
@@ -33,6 +33,10 @@
       {
         "from": "../dist/BatteryGuard.apk",
         "to": "BatteryGuard.apk"
+      },
+      {
+        "from": "../dist/apk_meta.json",
+        "to": "apk_meta.json"
       },
       {
         "from": "../.local_tools/platform-tools",

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>BatteryGuard v1.3</title>
+<title>BatteryGuard v1.4</title>
 <style>
   :root {
     --bg: #0B0F17;
@@ -433,7 +433,7 @@
       </svg>
     </div>
     <div>
-      <div class="brand-title">BatteryGuard <span class="ver-tag">v1.3</span></div>
+      <div class="brand-title">BatteryGuard <span class="ver-tag">v1.4</span></div>
       <div class="brand-sub" id="hdrModel">مراقب البطارية والإنترنت</div>
     </div>
   </div>
@@ -453,6 +453,12 @@
     <div style="font-weight:800;margin-bottom:4px;" data-i18n="perm_title">مطلوب صلاحية Usage Access</div>
     <div data-i18n="perm_desc">لتشغيل إحصائيات الإنترنت والتطبيقات بدقة 100%، فعّل صلاحية الوصول للاستخدام لـ BatteryGuard.</div>
     <button class="btn-primary" style="margin-top:8px;" onclick="AndroidBridge.openUsageAccessSettings()" data-i18n="open_perm">فتح الإعدادات</button>
+  </div>
+
+  <div id="otaBanner" class="alert-banner" style="background:rgba(16,185,129,0.14);border-color:rgba(16,185,129,0.45);color:#D1FAE5;">
+    <div style="font-weight:900;font-size:13.5px;margin-bottom:3px;" id="otaBannerTitle">🚀 تحديث جديد متاح!</div>
+    <div style="font-size:12px;color:#A7F3D0;" id="otaBannerSub">--</div>
+    <button class="btn-primary" style="margin-top:8px;" id="otaInstallBtn" onclick="doOtaBannerAction()">تثبيت التحديث الآن ⬇</button>
   </div>
 
   <div id="standbyWarn" class="alert-banner"></div>
@@ -838,8 +844,9 @@
       <div style="font-size:11px;color:var(--muted);margin-top:3px;" id="syncLastInfo">--</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px;">
         <button class="btn-primary" onclick="doSyncNow()" data-i18n="btn_sync_now">مزامنة الآن ↻</button>
-        <button class="btn-danger" onclick="doUnpairHub()" data-i18n="btn_unpair">فك الربط</button>
+        <button class="btn-secondary" onclick="doCheckOta()" data-i18n="btn_check_ota">فحص التحديثات 🚀</button>
       </div>
+      <button class="btn-danger" style="margin-top:8px;" onclick="doUnpairHub()" data-i18n="btn_unpair">فك الربط</button>
     </div>
     <div id="syncPairForm">
       <button class="btn-secondary" style="margin-bottom:8px;" onclick="discoverHubs()" id="btnDiscover" data-i18n="btn_discover">🔍 بحث تلقائي عن الديسكتوب على الواي فاي</button>
@@ -992,7 +999,7 @@
   <div class="card dev-card" id="devCard">
     <div class="card-hdr">
       <span class="card-title" data-i18n="dev_card_title">عن المطوّر والتواصل</span>
-      <span class="badge green">BatteryGuard v1.3</span>
+      <span class="badge green">BatteryGuard v1.4</span>
     </div>
     <div class="dev-head">
       <div class="dev-avatar">SS</div>
@@ -1140,7 +1147,8 @@ const I18N = {
     set_dwifi_mb: 'حد Wi-Fi اليومي (MB)', set_mmob_gb: 'باقة الداتا الشهرية (GB)',
     btn_ref_widget: 'تحديث ويدجتات الشاشة الرئيسية ↻', widget_ref_ok: 'تم تحديث الويدجتات ✓',
     sync_connected: 'متصل ✓', sync_off: 'غير مرتبط', save_btn: 'حفظ الحدود ✓',
-    vpn_split_title: '🔒 استهلاك الكونفيج (VPN / V2Ray / Karing) vs 🌐 العادي'
+    vpn_split_title: '🔒 استهلاك الكونفيج (VPN / V2Ray / Karing) vs 🌐 العادي',
+    btn_check_ota: 'فحص التحديثات 🚀'
   },
   en: {
     subtitle: 'Battery & Network Monitor',
@@ -1222,7 +1230,8 @@ const I18N = {
     set_dwifi_mb: 'Daily Wi-Fi Limit (MB)', set_mmob_gb: 'Monthly Mobile Quota (GB)',
     btn_ref_widget: 'Refresh Home Widgets ↻', widget_ref_ok: 'Widgets refreshed ✓',
     sync_connected: 'Paired ✓', sync_off: 'Not paired', save_btn: 'Save Quotas ✓',
-    vpn_split_title: '🔒 VPN / Config (V2Ray / Karing) vs 🌐 Direct'
+    vpn_split_title: '🔒 VPN / Config (V2Ray / Karing) vs 🌐 Direct',
+    btn_check_ota: 'Check Updates 🚀'
   }
 };
 
@@ -1548,6 +1557,7 @@ function loadDashboard(forceSlow) {
 
   document.getElementById('hdrModel').textContent = (d.model || 'Android') + ' • ' + t('subtitle');
   document.getElementById('permBanner').classList.toggle('show', !d.usage_granted);
+  renderOtaBanner(d.ota);
 
   const pct = d.level || 0;
   document.getElementById('dPct').textContent = pct + '%';
@@ -2540,6 +2550,67 @@ function doUnpairHub() {
   AndroidBridge.unpairDesktopHub();
   toast(lang==='en' ? 'Unpaired from Desktop Hub' : 'تم فك الربط مع الديسكتوب');
   loadHealth();
+}
+
+let _lastOtaState = null;
+function renderOtaBanner(ota) {
+  _lastOtaState = ota || null;
+  const el = document.getElementById('otaBanner');
+  if (!el) return;
+  if (!ota || !ota.has_update) {
+    el.classList.remove('show');
+    return;
+  }
+  const vStr = ota.new_ver ? ('v' + ota.new_ver) : ('#' + ota.new_code);
+  document.getElementById('otaBannerTitle').textContent = lang === 'en'
+    ? `🚀 BatteryGuard ${vStr} Update Ready!`
+    : `🚀 تحديث BatteryGuard ${vStr} جاهز للتثبيت!`;
+  document.getElementById('otaBannerSub').textContent = ota.downloaded
+    ? (lang === 'en'
+      ? `Downloaded over Wi-Fi (${fmtBytes(ota.size_bytes)}) — tap to update in 1 tap without losing any data.`
+      : `تم تحميله عبر الواي فاي (${fmtBytes(ota.size_bytes)}) — اضغط للتثبيت بضغطة واحدة بدون مسح أي بيانات.`)
+    : (lang === 'en'
+      ? `New version available on your Desktop Hub — tap to download & install.`
+      : `نسخة أحدث متاحة على تطبيق الديسكتوب — اضغط للتحميل والتثبيت فورًا.`);
+  document.getElementById('otaInstallBtn').textContent = ota.downloaded
+    ? (lang === 'en' ? 'Install Update Now ⬇' : 'تثبيت التحديث الآن ⬇')
+    : (lang === 'en' ? 'Download & Install ⬇' : 'تحميل وتثبيت الآن ⬇');
+  el.classList.add('show');
+}
+
+function doOtaBannerAction() {
+  if (_lastOtaState && _lastOtaState.downloaded) {
+    const r = JSON.parse(AndroidBridge.installOtaUpdate());
+    if (r.need_permission) {
+      toast(lang === 'en' ? 'Enable "Allow from this source" once, then tap Install again!' : 'فعّل "السماح من هذا المصدر" مرة واحدة فقط ثم ارجع واضغط تثبيت!');
+    } else if (!r.ok) {
+      doCheckOta();
+    }
+  } else {
+    doCheckOta();
+  }
+}
+
+function doCheckOta() {
+  toast(lang === 'en' ? 'Checking Desktop Hub for updates...' : 'جاري فحص التحديثات من الديسكتوب...');
+  callAsync('ota', id => AndroidBridge.checkOtaUpdateAsync(id), r => {
+    if (!r.ok) {
+      toast(lang === 'en' ? ('Check failed: ' + (r.error || 'Offline')) : ('تعذر الفحص: ' + (r.error || 'الديسكتوب غير متصل')));
+      return;
+    }
+    if (!r.has_update) {
+      toast(lang === 'en' ? 'You are on the latest version ✓' : 'أنت على أحدث إصدار بالفعل ✓');
+      loadDashboard(false);
+      return;
+    }
+    loadDashboard(false);
+    if (r.downloaded) {
+      const ir = JSON.parse(AndroidBridge.installOtaUpdate());
+      if (ir.need_permission) {
+        toast(lang === 'en' ? 'Enable "Allow from this source" once, then tap Install!' : 'فعّل "السماح من هذا المصدر" مرة واحدة ثم اضغط التثبيت!');
+      }
+    }
+  });
 }
 
 function doExport(fmt) {

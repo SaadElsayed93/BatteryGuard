@@ -1,6 +1,8 @@
 const http = require('http');
 const dgram = require('dgram');
+const fs = require('fs');
 const os = require('os');
+const usbSync = require('./usb_sync');
 
 const DISCOVERY_PORT = 47831;
 const PUSH_PORT = 47832;
@@ -94,8 +96,35 @@ class HubServer {
           hub_id: st.hub.hub_id,
           hub_name: st.hub.hub_name,
           auto_link: !!st.hub.auto_link,
-          version: '1.3.0'
+          version: '1.4.0'
         }));
+        return;
+      }
+
+      if (req.method === 'GET' && (req.url === '/api/apk/info' || req.url === '/api/apk/latest')) {
+        if (!this._isAuthorizedToken(req.headers['x-bg-token'])) {
+          res.writeHead(401);
+          res.end(JSON.stringify({ ok: false, error: 'UNAUTHORIZED' }));
+          return;
+        }
+        const st = this.store.getState();
+        const meta = usbSync.getApkMeta(st.hub.custom_apk_path, st.hub.custom_apk_ver, st.hub.custom_apk_code);
+        if (req.url === '/api/apk/info') {
+          res.writeHead(200);
+          res.end(JSON.stringify({ ok: true, ...meta, path: undefined }));
+          return;
+        }
+        if (!meta.available || !meta.path) {
+          res.writeHead(404);
+          res.end(JSON.stringify({ ok: false, error: 'APK_NOT_FOUND' }));
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.android.package-archive',
+          'Content-Length': meta.size,
+          'Content-Disposition': 'attachment; filename="BatteryGuard.apk"'
+        });
+        fs.createReadStream(meta.path).pipe(res);
         return;
       }
 
@@ -214,6 +243,14 @@ class HubServer {
     }));
   }
 
+  _isAuthorizedToken(rawTok) {
+    const tok = String(rawTok || '').trim();
+    if (!tok) return false;
+    const st = this.store.getState();
+    if (tok === st.hub.usb_token) return true;
+    return Object.values(st.devices).some(d => d && d.token === tok);
+  }
+
   _handleSync(req, body, res) {
     const st = this.store.getState();
     const token = String(req.headers['x-bg-token'] || '').trim();
@@ -237,6 +274,7 @@ class HubServer {
     }
     const lanIp = pickBestIpForRemote(remoteIp && remoteIp !== '127.0.0.1' ? remoteIp : null);
     const port = st.hub.port || 47830;
+    const apkMeta = usbSync.getApkMeta(st.hub.custom_apk_path, st.hub.custom_apk_ver, st.hub.custom_apk_code);
     this.onEvent('device-synced', result);
     res.writeHead(200);
     res.end(JSON.stringify({
@@ -246,7 +284,15 @@ class HubServer {
       lan_url: (lanIp && lanIp !== '127.0.0.1') ? `http://${lanIp}:${port}` : '',
       token: result.device.token,
       policy: result.policy,
-      remote_alert: result.remote_alert
+      remote_alert: result.remote_alert,
+      pending_update_notify: !!result.pending_update_notify,
+      latest_apk: apkMeta.available ? {
+        available: true,
+        versionName: apkMeta.versionName,
+        versionCode: apkMeta.versionCode,
+        sha256: apkMeta.sha256,
+        size: apkMeta.size
+      } : { available: false }
     }));
   }
 

@@ -108,6 +108,9 @@ class HubStore {
       this.data.hub.hub_name = String(patch.hub_name).trim();
     }
     if (typeof patch.auto_link === 'boolean') this.data.hub.auto_link = patch.auto_link;
+    if (patch.custom_apk_path !== undefined) this.data.hub.custom_apk_path = patch.custom_apk_path || '';
+    if (patch.custom_apk_ver !== undefined) this.data.hub.custom_apk_ver = patch.custom_apk_ver || '';
+    if (patch.custom_apk_code !== undefined) this.data.hub.custom_apk_code = Number(patch.custom_apk_code) || 0;
     if (patch.lang === 'ar' || patch.lang === 'en') this.data.hub.lang = patch.lang;
     if (['emerald', 'sky', 'violet'].includes(patch.theme)) this.data.hub.theme = patch.theme;
     this._save();
@@ -177,6 +180,7 @@ class HubStore {
     dev.model = payload.model || dev.model || '';
     dev.android_ver = payload.android_ver || dev.android_ver || '';
     dev.app_ver = payload.app_ver || dev.app_ver || '1.3';
+    if (payload.app_code) dev.app_code = Number(payload.app_code) || 0;
     dev.last_seen = Date.now();
     dev.last_transport = payload.transport || (isUsb ? 'USB' : 'WIFI');
     dev.usage_granted = payload.usage_granted !== false;
@@ -195,6 +199,8 @@ class HubStore {
 
     const remoteAlert = dev.pending_alert || null;
     dev.pending_alert = null;
+    const pendingUpdateNotify = !!dev.pending_update_notify;
+    dev.pending_update_notify = false;
 
     // Check desktop-level quota alerts for this device + household
     const firedAlerts = this._evaluateAlerts(dev);
@@ -204,6 +210,7 @@ class HubStore {
       device: dev,
       policy: dev.policy,
       remote_alert: remoteAlert,
+      pending_update_notify: pendingUpdateNotify,
       fired_alerts: firedAlerts
     };
   }

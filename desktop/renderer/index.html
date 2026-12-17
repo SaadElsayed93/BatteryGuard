@@ -16,7 +16,7 @@
         </svg>
       </div>
       <div style="min-width:0;">
-        <div class="sb-title">BatteryGuard <span class="ver-pill">Hub v1.3</span></div>
+        <div class="sb-title">BatteryGuard <span class="ver-pill">Hub v1.4</span></div>
         <div class="sb-sub" data-i18n="sb_sub">مركز مراقبة إنترنت وبطارية الموبايلات</div>
       </div>
     </div>
@@ -246,6 +246,22 @@
               وصّل أي موبايل بكابل USB (مع تفعيل USB Debugging) عشان تسحب استهلاكه فورًا وتبعت له حدود الباقة الجديدة في ثانية واحدة — أو تثبّت عليه تطبيق BatteryGuard v1.3 بضغطة واحدة!
             </div>
             <div id="usbDevicesList"></div>
+          </div>
+        </div>
+
+        <!-- WI-FI LAN OTA UPDATE BROADCAST CARD -->
+        <div class="card" style="border-color:rgba(167,139,250,0.4);background:linear-gradient(135deg,rgba(16,185,129,0.08),rgba(167,139,250,0.08));">
+          <div class="card-hdr">
+            <span class="card-title" data-i18n="ota_card_title">🚀 التحديث اللاسلكي لكل الموبايلات (Wi-Fi LAN OTA)</span>
+            <span class="badge green" id="otaMetaBadge">--</span>
+          </div>
+          <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px;" data-i18n="ota_card_desc">
+            ابعت أحدث نسخة من BatteryGuard لكل الموبايلات المرتبطة في البيت عبر الواي فاي بضغطة واحدة! الموبايل هيحمّلها أوتوماتيك ويطلعله إشعار فوري + شريط تحديث دائم جوا التطبيق نفسه لو نسي يضغط على الإشعار.
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <button class="btn primary" onclick="doPushOta(null)" data-i18n="btn_ota_all">🚀 إرسال التحديث لكل الموبايلات الآن</button>
+            <button class="btn" onclick="doPickCustomApk()" data-i18n="btn_ota_pick">📂 اختيار ملف APK جديد...</button>
+            <span style="font-size:11.5px;color:var(--muted);direction:ltr;" id="otaShaTxt"></span>
           </div>
         </div>
       </section>

@@ -98,6 +98,14 @@ public class BatteryMonitorService extends Service {
                                 obj.optString("id", ""));
                         } else if ("SYNC_NOW".equals(type)) {
                             triggerBackgroundLanSync(true);
+                        } else if ("APP_UPDATE".equals(type)) {
+                            final org.json.JSONObject updObj = obj;
+                            new Thread(() -> {
+                                try {
+                                    updObj.put("available", true);
+                                    OtaUpdater.handleAdvertisedUpdate(BatteryMonitorService.this, updObj, true);
+                                } catch (Exception ignored) {}
+                            }).start();
                         }
                     } catch (Exception ignored) {
                         if (!pushListenerActive) break;

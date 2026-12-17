@@ -1,4 +1,5 @@
 const { execFile } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -96,4 +97,40 @@ async function installApkToDevice(serial) {
   return { ok: true, apk };
 }
 
-module.exports = { listUsbDevices, syncUsbDevice, installApkToDevice, findAdb, findApk };
+function getApkMeta(customApkPath, customVerName, customVerCode) {
+  const apkPath = (customApkPath && fs.existsSync(customApkPath)) ? customApkPath : findApk();
+  if (!apkPath || !fs.existsSync(apkPath)) {
+    return { available: false };
+  }
+  const stat = fs.statSync(apkPath);
+  const sha256 = crypto.createHash('sha256').update(fs.readFileSync(apkPath)).digest('hex');
+
+  let versionName = customVerName || '1.4';
+  let versionCode = Number(customVerCode) || 6;
+  const metaPath = path.join(path.dirname(apkPath), 'apk_meta.json');
+  if (!customApkPath && fs.existsSync(metaPath)) {
+    try {
+      const m = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+      if (m.versionName) versionName = String(m.versionName);
+      if (m.versionCode) versionCode = Number(m.versionCode);
+    } catch (_) {}
+  } else if (customApkPath && fs.existsSync(metaPath)) {
+    try {
+      const m = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+      if (m.sha256 === sha256) {
+        if (m.versionName) versionName = String(m.versionName);
+        if (m.versionCode) versionCode = Number(m.versionCode);
+      }
+    } catch (_) {}
+  }
+  return {
+    available: true,
+    path: apkPath,
+    size: stat.size,
+    sha256,
+    versionName,
+    versionCode
+  };
+}
+
+module.exports = { listUsbDevices, syncUsbDevice, installApkToDevice, findAdb, findApk, getApkMeta };

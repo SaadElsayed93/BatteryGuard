@@ -50,7 +50,11 @@ const I18N = {
     usb_desc: 'وصّل أي موبايل بكابل USB (مع تفعيل USB Debugging) عشان تسحب استهلاكه فورًا وتبعت له حدود الباقة الجديدة في ثانية واحدة — أو تثبّت عليه تطبيق BatteryGuard v1.3 بضغطة واحدة!',
     alerts_log_title: '🔔 سجل تحذيرات وتنبيهات الباقة',
     clear_alerts: 'مسح السجل',
-    dev_title: 'عن المطوّر — BatteryGuard Desktop Hub v1.3'
+    dev_title: 'عن المطوّر — BatteryGuard Desktop Hub v1.4',
+    ota_card_title: '🚀 التحديث اللاسلكي لكل الموبايلات (Wi-Fi LAN OTA)',
+    ota_card_desc: 'ابعت أحدث نسخة من BatteryGuard لكل الموبايلات المرتبطة في البيت عبر الواي فاي بضغطة واحدة! الموبايل هيحمّلها أوتوماتيك ويطلعله إشعار فوري + شريط تحديث دائم جوا التطبيق نفسه لو نسي يضغط على الإشعار.',
+    btn_ota_all: '🚀 إرسال التحديث لكل الموبايلات الآن',
+    btn_ota_pick: '📂 اختيار ملف APK جديد...'
   },
   en: {
     sb_sub: 'Multi-Phone Network & Battery Hub',
@@ -90,7 +94,11 @@ const I18N = {
     usb_desc: 'Connect any Android phone via USB (with USB Debugging) to pull full network stats & push quota limits instantly — or install BatteryGuard v1.3 APK in 1 click!',
     alerts_log_title: '🔔 Quota Warnings & Alert History',
     clear_alerts: 'Clear Log',
-    dev_title: 'About Developer — BatteryGuard Desktop Hub v1.3'
+    dev_title: 'About Developer — BatteryGuard Desktop Hub v1.4',
+    ota_card_title: '🚀 Wireless LAN OTA Update (All Linked Phones)',
+    ota_card_desc: 'Push the latest BatteryGuard APK to every linked home phone over Wi-Fi in 1 click! Phones pre-download automatically and show both an instant notification and a persistent in-app Update banner.',
+    btn_ota_all: '🚀 Push Update to All Phones Now',
+    btn_ota_pick: '📂 Pick Custom APK File...'
   }
 };
 
@@ -191,6 +199,7 @@ function renderAll() {
 
   renderSidebarDevices();
   renderLanIps();
+  renderOtaCardMeta();
   if (currentView === 'overview') renderOverview();
   else if (currentView === 'device') renderDeviceInspector();
   else if (currentView === 'alerts') renderAlerts();
@@ -595,9 +604,13 @@ function renderDeviceInspector() {
           ${d.owner ? `<span class="badge green">👤 ${esc(d.owner)}</span>` : ''}
           ${net.vpn_active ? `<span class="badge purple">🔒 ${esc(net.vpn_adapter || 'VPN / Config ON')}</span>` : `<span class="badge muted">🌐 ${lang==='en'?'Direct (VPN Off)':'بدون كونفيج'}</span>`}
           <span class="badge blue">${esc(d.brand || '')} ${esc(d.model || '')}</span>
+          ${!d.is_pc ? `<span class="badge ${(d.app_code||0) < ((state?.ota_apk?.versionCode)||0) ? 'amber' : 'green'}">v${esc(d.app_ver || '1.3')}${(d.app_code||0) < ((state?.ota_apk?.versionCode)||0) ? ' ⬆' : ' ✓'}</span>` : ''}
           <span class="badge muted">${esc(d.last_transport || 'WIFI')} • ${d.is_pc ? (lang==='en'?'Live':'مباشر') : fmtAgo(d.last_seen)}</span>
         </div>
-        ${d.is_pc ? '' : `<button class="btn sm danger" onclick="deleteDevice('${esc(d.device_id)}')">${lang==='en'?'Remove Phone':'حذف الموبايل'}</button>`}
+        <div style="display:flex;gap:8px;align-items:center;">
+          ${d.is_pc ? '' : `<button class="btn sm blue" onclick="doPushOta('${esc(d.device_id)}')">🚀 ${lang==='en'?'Push App Update':'تحديث لاسلكي'}</button>`}
+          ${d.is_pc ? '' : `<button class="btn sm danger" onclick="deleteDevice('${esc(d.device_id)}')">${lang==='en'?'Remove Phone':'حذف الموبايل'}</button>`}
+        </div>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;">
         <div>
@@ -903,6 +916,40 @@ async function doSetupFirewall() {
     toast('Firewall Error: ' + (r.error || 'Cancelled'));
   }
   refreshFirewallStatus();
+}
+
+function renderOtaCardMeta() {
+  const badge = document.getElementById('otaMetaBadge');
+  const shaEl = document.getElementById('otaShaTxt');
+  if (!badge) return;
+  const meta = state && state.ota_apk;
+  if (!meta || !meta.available) {
+    badge.textContent = lang === 'en' ? 'No APK found' : 'لا يوجد ملف APK';
+    badge.className = 'badge amber';
+    if (shaEl) shaEl.textContent = '';
+    return;
+  }
+  badge.textContent = `v${meta.versionName} (code ${meta.versionCode}) • ${fmtBytes(meta.size)}`;
+  badge.className = 'badge green';
+  if (shaEl) shaEl.textContent = `SHA-256: ${(meta.sha256 || '').slice(0, 14)}…`;
+}
+
+async function doPushOta(deviceId) {
+  const r = await bgHub.otaPush(deviceId);
+  if (r.ok) {
+    toast(lang === 'en'
+      ? `OTA Update v${r.versionName} pushed to ${r.count} phone(s) ✓`
+      : `تم إرسال تحديث v${r.versionName} لاسلكياً إلى ${r.count} موبايل ✓`);
+  } else {
+    toast('OTA Error: ' + (r.error || ''));
+  }
+}
+
+async function doPickCustomApk() {
+  const r = await bgHub.otaPickApk();
+  if (r.ok) {
+    toast(lang === 'en' ? 'Custom APK loaded for LAN OTA ✓' : 'تم تحميل ملف الـ APK الجديد وجاهز للإرسال للموبايلات ✓');
+  }
 }
 
 async function refreshUsbDevices() {

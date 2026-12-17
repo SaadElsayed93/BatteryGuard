@@ -55,6 +55,21 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(bridge, "AndroidBridge");
         setContentView(webView);
         webView.loadUrl("file:///android_asset/index.html");
+        handleOtaIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleOtaIntent(intent);
+    }
+
+    private void handleOtaIntent(Intent intent) {
+        if (intent != null && intent.getBooleanExtra("trigger_ota_install", false)) {
+            intent.removeExtra("trigger_ota_install");
+            OtaUpdater.launchInstaller(this);
+        }
     }
 
     @Override

@@ -59,7 +59,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class BatteryDataBridge {
-    private static final String APP_VER = "1.3";
+    private static final String APP_VER = "1.4";
 
     private final Context ctx;
     private final WebView webView;
@@ -363,6 +363,7 @@ public class BatteryDataBridge {
             o.put("device_alias", LanSyncManager.getDeviceAlias(ctx));
             o.put("model", Build.MODEL);
             o.put("app_version", APP_VER);
+            o.put("ota", OtaUpdater.getUpdateState(ctx));
             return o.toString();
         } catch (Exception e) {
             return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
@@ -480,6 +481,21 @@ public class BatteryDataBridge {
     @JavascriptInterface
     public void refreshWidgets() {
         executor.execute(() -> BatteryWidgetProvider.updateAllWidgets(ctx));
+    }
+
+    @JavascriptInterface
+    public String getOtaState() {
+        return OtaUpdater.getUpdateState(ctx).toString();
+    }
+
+    @JavascriptInterface
+    public void checkOtaUpdateAsync(final int reqId) {
+        executor.execute(() -> deliverAsync(reqId, OtaUpdater.checkAndDownloadNow(ctx).toString()));
+    }
+
+    @JavascriptInterface
+    public String installOtaUpdate() {
+        return OtaUpdater.launchInstaller(ctx).toString();
     }
 
     private String computeCompareOptions() {
