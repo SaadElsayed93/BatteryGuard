@@ -18,5 +18,6 @@ contextBridge.exposeInMainWorld('bgHub', {
   checkFirewall: () => ipcRenderer.invoke('check-firewall'),
   setupFirewall: () => ipcRenderer.invoke('setup-firewall'),
   otaPickApk: () => ipcRenderer.invoke('ota-pick-apk'),
-  otaPush: (deviceId = null) => ipcRenderer.invoke('ota-push', deviceId)
+  otaPush: (deviceId = null) => ipcRenderer.invoke('ota-push', deviceId),
+  syncAllDevices: () => ipcRenderer.invoke('sync-all-devices')
 });

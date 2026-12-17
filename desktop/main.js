@@ -264,6 +264,20 @@ ipcMain.handle('setup-firewall', () => {
   });
 });
 
+ipcMain.handle('sync-all-devices', async () => {
+  const st = store.getState();
+  const phones = Object.values(st.devices).filter(d => d && !d.is_pc);
+  let count = 0;
+  for (const dev of phones) {
+    if (server && server.pushUdpToDevice(dev, { type: 'SYNC_NOW' })) {
+      count++;
+    }
+  }
+  if (pcMonitor) pcMonitor.pollOnce().catch(() => {});
+  triggerUsbSyncAllConnected().catch(() => {});
+  return { ok: true, count };
+});
+
 ipcMain.handle('ota-pick-apk', async () => {
   const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
     title: 'اختر ملف BatteryGuard.apk للتوزيع اللاسلكي',

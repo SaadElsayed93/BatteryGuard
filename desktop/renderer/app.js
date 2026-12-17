@@ -20,6 +20,7 @@ const I18N = {
     nav_connect: 'ربط موبايل (Wi-Fi / USB)',
     nav_alerts: 'التنبيهات والتقارير',
     linked_devices: 'الأجهزة المرتبطة (اللاب + الموبايلات)',
+    btn_sync_all: '🔄 تحديث الكل الآن',
     all_vpn_title: '🔒 استهلاك الكونفيج (Karing / V2Ray / VPN) vs 🌐 النت العادي — كل الأجهزة (بما فيها اللاب)',
     btn_add_phone: '+ ربط موبايل جديد',
     btn_csv: 'تصدير CSV',
@@ -64,6 +65,7 @@ const I18N = {
     nav_connect: 'Connect Phone (Wi-Fi / USB)',
     nav_alerts: 'Alerts & Reports',
     linked_devices: 'Linked Devices (PC + Phones)',
+    btn_sync_all: '🔄 Sync All Now',
     all_vpn_title: '🔒 VPN / Config (Karing / V2Ray) vs 🌐 Direct — All Devices (Incl. PC)',
     btn_add_phone: '+ Pair New Phone',
     btn_csv: 'Export CSV',
@@ -241,25 +243,29 @@ function renderSidebarDevices() {
     const col = DEVICE_COLORS[idx % DEVICE_COLORS.length];
     const online = d.is_pc || (Date.now() - (d.last_seen || 0)) < 20 * 60 * 1000;
     const mWifi = d.network?.month?.wifi_total || 0;
+    const tWifi = d.network?.today?.wifi_total || 0;
     const lvl = d.battery?.level ?? '--';
     const ico = d.is_pc ? '💻' : '📱';
+    const mainTitle = (d.owner && d.owner.trim()) ? d.owner.trim() : d.alias;
+    const subModel = d.is_pc ? (d.alias || d.model || 'Windows PC') : (d.model || d.alias || '');
     const vpnTag = d.network?.vpn_active ? `<span class="badge purple" style="font-size:9.5px;padding:1px 6px;">🔒 VPN</span>` : '';
     const active = (currentView === 'device' && selectedDeviceId === d.device_id) ? 'active' : '';
+    const agoTxt = d.is_pc ? (lang==='en'?'Live PC':'مباشر الآن') : (lang==='en' ? `Synced ${fmtAgo(d.last_seen)}` : `تحديث: ${fmtAgo(d.last_seen)}`);
     return `<div class="dev-item ${active}" onclick="switchView('device','${esc(d.device_id)}')">
       <div class="dev-item-top">
-        <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+        <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1;">
           <span style="width:8px;height:8px;border-radius:50%;background:${col};flex-shrink:0;"></span>
-          <span class="dev-item-name">${ico} ${esc(d.alias)}</span>
+          <span class="dev-item-name">${ico} ${esc(mainTitle)}</span>
         </div>
-        <div style="display:flex;align-items:center;gap:4px;">${vpnTag}<span class="badge ${online?'green':'muted'}" style="font-size:10px;padding:1px 7px;">${lvl}%</span></div>
+        <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">${vpnTag}<span class="badge ${online?'green':'muted'}" style="font-size:10px;padding:1px 7px;">${lvl}%</span></div>
       </div>
       <div class="dev-item-meta">
-        <span class="dev-item-owner">${esc(d.owner || d.model || '')}</span>
-        <span class="num" style="color:#7DD3FC;">${fmtBytes(mWifi)}</span>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:145px;">${esc(subModel)}</span>
+        <span class="num" style="color:#7DD3FC;font-size:12px;">${fmtBytes(mWifi)}</span>
       </div>
-      <div class="dev-item-meta">
-        <span>${esc(d.brand || '')} ${esc(d.model || '')}</span>
-        <span>${d.is_pc ? (lang==='en'?'Live PC':'مباشر الآن') : fmtAgo(d.last_seen)}</span>
+      <div class="dev-item-meta" style="font-size:10.5px;">
+        <span>${lang==='en'?'Today: ':'اليوم: '}<strong class="num" style="color:var(--text);">${fmtBytes(tWifi)}</strong></span>
+        <span>${agoTxt}</span>
       </div>
     </div>`;
   }).join('');
@@ -974,6 +980,16 @@ async function doPickCustomApk() {
   if (r.ok) {
     toast(lang === 'en' ? 'Custom APK loaded for LAN OTA ✓' : 'تم تحميل ملف الـ APK الجديد وجاهز للإرسال للموبايلات ✓');
   }
+}
+
+async function doSyncAllDevices() {
+  const btn = document.getElementById('btnSyncAll');
+  if (btn) btn.disabled = true;
+  const r = await bgHub.syncAllDevices();
+  setTimeout(() => { if (btn) btn.disabled = false; }, 1500);
+  toast(lang === 'en'
+    ? `Wake-sync sent to ${r.count || 0} phone(s) + PC ✓`
+    : `تم إرسال أمر التحديث الفوري إلى ${r.count || 0} موبايل + اللاب ✓`);
 }
 
 async function refreshUsbDevices() {
