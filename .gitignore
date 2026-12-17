@@ -20,6 +20,10 @@ local_signing.json
 *.pem
 local.properties
 
+# Desktop Hub dependencies & builds
+desktop/node_modules/
+desktop/dist/
+
 # IDE & OS files
 .idea/
 .vscode/

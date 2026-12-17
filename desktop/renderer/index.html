@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <title>BatteryGuard Desktop Hub v1.3</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app-shell">
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="sb-brand">
+      <div class="brand-icon">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="var(--accent-ink)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+        </svg>
+      </div>
+      <div style="min-width:0;">
+        <div class="sb-title">BatteryGuard <span class="ver-pill">Hub v1.3</span></div>
+        <div class="sb-sub" data-i18n="sb_sub">مركز مراقبة إنترنت وبطارية الموبايلات</div>
+      </div>
+    </div>
+
+    <div class="sb-live-box">
+      <div class="sb-live-row">
+        <span><span class="live-dot"></span> <strong data-i18n="lan_active">السيرفر المحلي نشط</strong></span>
+        <span class="badge blue" id="sbPort">:47830</span>
+      </div>
+      <div class="sb-live-row">
+        <span style="color:var(--muted);">LAN IP</span>
+        <span class="num" id="sbIp" style="color:#7DD3FC;">--</span>
+      </div>
+      <div class="sb-live-row">
+        <span style="color:var(--muted);" data-i18n="pair_pin">كود الربط (PIN)</span>
+        <span class="num" id="sbPin" style="color:var(--accent-txt);font-size:13.5px;">------</span>
+      </div>
+    </div>
+
+    <nav class="sb-nav">
+      <button class="nav-btn active" id="nav-overview" onclick="switchView('overview')">
+        <span>📊</span> <span data-i18n="nav_overview">ملخص الشبكة والباقة</span>
+      </button>
+      <button class="nav-btn" id="nav-connect" onclick="switchView('connect')">
+        <span>🔗</span> <span data-i18n="nav_connect">ربط موبايل (Wi-Fi / USB)</span>
+      </button>
+      <button class="nav-btn" id="nav-alerts" onclick="switchView('alerts')">
+        <span>🔔</span> <span data-i18n="nav_alerts">التنبيهات والتقارير</span>
+        <span class="badge red" id="navAlertCnt" style="margin-inline-start:auto;display:none;">0</span>
+      </button>
+    </nav>
+
+    <div class="sb-sec-title">
+      <span data-i18n="linked_devices">الموبايلات المرتبطة</span>
+      <span class="badge muted" id="sbDevCnt">0</span>
+    </div>
+    <div class="sb-devices" id="sbDevicesList"></div>
+
+    <div class="sb-footer">
+      <div style="display:flex;gap:5px;">
+        <button class="btn sm" onclick="setHubTheme('emerald')" title="Emerald" style="padding:4px 8px;">🟢</button>
+        <button class="btn sm" onclick="setHubTheme('sky')" title="Sky" style="padding:4px 8px;">🔵</button>
+        <button class="btn sm" onclick="setHubTheme('violet')" title="Violet" style="padding:4px 8px;">🟣</button>
+      </div>
+      <button class="btn sm" id="btnLang" onclick="toggleLang()">EN</button>
+    </div>
+  </aside>
+
+  <!-- MAIN AREA -->
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title" id="topTitle">ملخص الشبكة والباقة</div>
+      <div class="topbar-actions">
+        <button class="btn blue sm" onclick="switchView('connect')" data-i18n="btn_add_phone">+ ربط موبايل جديد</button>
+        <button class="btn sm" onclick="doExport('csv')" data-i18n="btn_csv">تصدير CSV</button>
+        <button class="btn sm" onclick="doExport('json')" data-i18n="btn_json">تصدير JSON</button>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- VIEW 1: OVERVIEW & LEADERBOARD -->
+      <section id="view-overview" class="view active">
+        <!-- HOUSEHOLD SHARED PACKAGE CARD -->
+        <div class="card" style="border-color:rgba(56,189,248,0.32);">
+          <div class="card-hdr">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="card-title" data-i18n="hh_title">باقة الإنترنت المنزلية الإجمالية (كل الموبايلات معاً)</span>
+              <label class="switch" title="تفعيل/إيقاف حد الباقة الإجمالي">
+                <input type="checkbox" id="hhEnabled" onchange="saveHousehold()">
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="badge blue" id="hhSummaryBadge">--</span>
+              <button class="btn sm" onclick="toggleHhEdit()" data-i18n="hh_edit_btn">⚙ تعديل الباقة الإجمالية</button>
+            </div>
+          </div>
+
+          <div id="hhEditPanel" style="display:none;background:var(--card2);padding:12px;border-radius:12px;margin-bottom:12px;">
+            <div class="grid4" style="margin-bottom:10px;">
+              <div>
+                <div class="kpi-lbl" data-i18n="hh_month_gb">حد الباقة الشهري (GB)</div>
+                <input type="number" id="hhMonthGb" min="1" max="20000" value="250">
+              </div>
+              <div>
+                <div class="kpi-lbl" data-i18n="hh_daily_gb">حد يومي للبيت (GB)</div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <label class="switch"><input type="checkbox" id="hhDailyEn"><span class="slider"></span></label>
+                  <input type="number" id="hhDailyGb" min="1" max="2000" value="15">
+                </div>
+              </div>
+              <div>
+                <div class="kpi-lbl" data-i18n="warn_pct_lbl">نسبة التحذير (%)</div>
+                <input type="number" id="hhWarnPct" min="50" max="99" value="80">
+              </div>
+              <div>
+                <div class="kpi-lbl" data-i18n="bill_day_lbl">يوم تجديد الباقة (1–28)</div>
+                <input type="number" id="hhBillDay" min="1" max="28" value="1">
+              </div>
+            </div>
+            <button class="btn primary sm" onclick="saveHousehold(true)" data-i18n="save_hh_btn">حفظ إعدادات باقة البيت ✓</button>
+          </div>
+
+          <div id="hhBody"></div>
+        </div>
+
+        <!-- KPI SUMMARY -->
+        <div class="grid4">
+          <div class="kpi" style="border-color:rgba(56,189,248,0.3);">
+            <div class="kpi-lbl" data-i18n="kpi_wifi_month">إجمالي Wi-Fi هذا الشهر</div>
+            <div class="kpi-val" style="color:#38BDF8;" id="kAllWifiM">0 GB</div>
+            <div class="kpi-sub" id="kAllWifiSub">--</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-lbl" data-i18n="kpi_wifi_today">إجمالي Wi-Fi اليوم</div>
+            <div class="kpi-val" style="color:#7DD3FC;" id="kAllWifiT">0 MB</div>
+            <div class="kpi-sub" id="kAllDailyCap">--</div>
+          </div>
+          <div class="kpi" style="border-color:rgba(245,158,11,0.3);">
+            <div class="kpi-lbl" data-i18n="kpi_mob_month">إجمالي داتا الموبايل (الشهر)</div>
+            <div class="kpi-val" style="color:#F59E0B;" id="kAllMobM">0 MB</div>
+            <div class="kpi-sub" id="kAllMobT">--</div>
+          </div>
+          <div class="kpi" style="border-color:rgba(16,185,129,0.3);">
+            <div class="kpi-lbl" data-i18n="kpi_top_user">أكثر موبايل استهلاكاً</div>
+            <div class="kpi-val" style="font-size:17px;color:var(--accent-txt);" id="kTopUser">--</div>
+            <div class="kpi-sub" id="kTopUserSub">--</div>
+          </div>
+        </div>
+
+        <!-- COMBINED VPN / CONFIG VS DIRECT CARD (ALL DEVICES + LAPTOP) -->
+        <div class="card" style="border-color:rgba(167,139,250,0.32);">
+          <div class="card-hdr">
+            <span class="card-title" data-i18n="all_vpn_title">🔒 استهلاك الكونفيج (Karing / V2Ray / VPN) vs 🌐 النت العادي — كل الأجهزة (بما فيها اللاب)</span>
+            <span class="badge purple" id="allVpnBadge">--</span>
+          </div>
+          <div id="allVpnBody"></div>
+        </div>
+
+        <!-- LEADERBOARD + 7D CHART -->
+        <div class="grid2">
+          <div class="card">
+            <div class="card-hdr">
+              <span class="card-title" data-i18n="lb_title">🏆 ترتيب أكثر الموبايلات استهلاكاً للإنترنت</span>
+              <div class="chip-row" id="lbSortChips">
+                <button class="chip active" data-s="month_wifi" onclick="setLbSort('month_wifi',this)" data-i18n="lbs_mw">Wi-Fi الشهر</button>
+                <button class="chip" data-s="today_wifi" onclick="setLbSort('today_wifi',this)" data-i18n="lbs_tw">Wi-Fi اليوم</button>
+                <button class="chip" data-s="month_mob" onclick="setLbSort('month_mob',this)" data-i18n="lbs_mm">داتا الشهر</button>
+                <button class="chip" data-s="month_all" onclick="setLbSort('month_all',this)" data-i18n="lbs_all">الإجمالي</button>
+              </div>
+            </div>
+            <div id="leaderboardList"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr">
+              <span class="card-title" data-i18n="chart_7d_all">استهلاك كل الموبايلات خلال آخر 7 أيام</span>
+              <span class="badge muted">Wi-Fi + Mobile</span>
+            </div>
+            <div id="all7dChart"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: FULL DEVICE INSPECTOR & QUOTA CONTROL -->
+      <section id="view-device" class="view">
+        <div id="deviceDetailRoot"></div>
+      </section>
+
+      <!-- VIEW 3: CONNECT / PAIR NEW PHONE (WIFI LAN + USB ADB) -->
+      <section id="view-connect" class="view">
+        <div class="grid2">
+          <!-- WI-FI LAN PAIRING -->
+          <div class="card" style="border-color:rgba(16,185,129,0.35);">
+            <div class="card-hdr">
+              <span class="card-title" data-i18n="wifi_pair_title">📶 الربط اللاسلكي عبر Wi-Fi المنزل (تلقائي)</span>
+              <span class="badge green">UDP Auto-Discover ✓</span>
+            </div>
+            <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px;" data-i18n="wifi_pair_desc">
+              الموبايل والكمبيوتر لازم يكونوا على نفس الراوتر (2.4 GHz أو 5 GHz أو كابل LAN). الموبايل هيلقط الكمبيوتر تلقائياً بدون كتابة IP!
+            </div>
+
+            <!-- ZERO-TOUCH AUTO-LINK TOGGLE -->
+            <div style="background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.35);border-radius:12px;padding:11px 13px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+              <div>
+                <div style="font-weight:800;font-size:13px;color:var(--accent-txt);" data-i18n="autolink_title">⚡ الربط التلقائي لموبايلات البيت (بدون PIN أو IP)</div>
+                <div style="font-size:11.5px;color:var(--muted);" data-i18n="autolink_desc">أي موبايل عليه BatteryGuard يدخل واي فاي البيت هيتربط ويظهر هنا أوتوماتيك! اقفله بعد ما تربط كل موبايلات البيت.</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="hubAutoLink" onchange="toggleAutoLink()">
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <!-- WINDOWS FIREWALL 1-CLICK HELPER -->
+            <div style="background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="font-size:12px;">
+                <strong>🛡 Windows Firewall:</strong>
+                <span id="fwStatusTxt" style="color:var(--muted);">--</span>
+              </div>
+              <button class="btn sm blue" onclick="doSetupFirewall()" data-i18n="btn_fw">فتح البورت في الجدار الناري ↻</button>
+            </div>
+
+            <div class="pin-box" id="bigPin">------</div>
+            <div style="display:flex;gap:8px;margin-top:10px;margin-bottom:16px;">
+              <button class="btn primary" style="flex:1;" onclick="copyPin()" data-i18n="copy_pin">نسخ الكود</button>
+              <button class="btn" style="flex:1;" onclick="regenPin()" data-i18n="regen_pin">توليد كود جديد ↻</button>
+            </div>
+            <div style="background:var(--card2);padding:12px;border-radius:12px;margin-bottom:12px;">
+              <div class="kpi-lbl" data-i18n="lan_addrs">عناوين الكمبيوتر على الشبكة المحلية (لإدخالها يدوياً لو لزم):</div>
+              <div id="lanIpList" style="display:flex;flex-direction:column;gap:6px;margin-top:6px;"></div>
+            </div>
+            <ol style="margin:0;padding-inline-start:18px;font-size:12.5px;color:var(--muted);line-height:1.8;" id="pairStepsList">
+              <li>افتح تطبيق <strong>BatteryGuard v1.3</strong> على الموبايل وادخل تاب <strong>الصحة / الإعدادات</strong>.</li>
+              <li>اكتب <strong>اسم الموبايل</strong> و<strong>اسم الشخص</strong> في كارت Desktop Hub.</li>
+              <li>اضغط <strong>"بحث تلقائي عن الديسكتوب"</strong> واختر الكمبيوتر ثم اكتب كود الـ PIN واضغط <strong>ربط</strong>.</li>
+            </ol>
+          </div>
+
+          <!-- USB CABLE INSTANT SYNC & INSTALL -->
+          <div class="card" style="border-color:rgba(56,189,248,0.35);">
+            <div class="card-hdr">
+              <span class="card-title" data-i18n="usb_title">🔌 السحب الفوري والتثبيت عبر كابل USB</span>
+              <button class="btn sm blue" onclick="refreshUsbDevices()" data-i18n="usb_scan">تحديث أجهزة USB ↻</button>
+            </div>
+            <div style="font-size:12.5px;color:var(--muted);margin-bottom:14px;" data-i18n="usb_desc">
+              وصّل أي موبايل بكابل USB (مع تفعيل USB Debugging) عشان تسحب استهلاكه فورًا وتبعت له حدود الباقة الجديدة في ثانية واحدة — أو تثبّت عليه تطبيق BatteryGuard v1.3 بضغطة واحدة!
+            </div>
+            <div id="usbDevicesList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: ALERTS & REPORTS -->
+      <section id="view-alerts" class="view">
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title" data-i18n="alerts_log_title">🔔 سجل تحذيرات وتنبيهات الباقة</span>
+            <button class="btn sm danger" onclick="clearAlerts()" data-i18n="clear_alerts">مسح السجل</button>
+          </div>
+          <div id="alertsList"></div>
+        </div>
+
+        <div class="card" style="background:linear-gradient(135deg,rgba(16,185,129,0.12),rgba(56,189,248,0.08));">
+          <div class="card-hdr">
+            <span class="card-title" data-i18n="dev_title">عن المطوّر — BatteryGuard Desktop Hub v1.3</span>
+            <span class="badge green">100% Local LAN</span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+            <div>
+              <div style="font-size:15px;font-weight:900;">مهندس / سعد السيد سعد</div>
+              <div style="font-size:12.5px;color:var(--accent-txt);margin-top:2px;direction:ltr;unicode-bidi:isolate;">📞 01205019507</div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn sm primary" onclick="bgHub.openExternal('https://wa.me/201205019507')">WhatsApp</button>
+              <button class="btn sm blue" onclick="bgHub.openExternal('https://www.facebook.com/saadelsayedi')">Facebook</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

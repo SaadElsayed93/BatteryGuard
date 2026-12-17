@@ -51,6 +51,7 @@ public class BatteryMonitorService extends Service {
     private boolean lowBattAlarmFired = false;
     private long lastTempAlertTs = 0;
     private long lastQuotaCheckTs = 0;
+    private long lastAutoSyncAttemptTs = 0;
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
@@ -62,6 +63,9 @@ public class BatteryMonitorService extends Service {
                     || Intent.ACTION_POWER_CONNECTED.equals(act) || Intent.ACTION_POWER_DISCONNECTED.equals(act)) {
                 Intent sticky = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
                 if (sticky != null) handleBatteryUpdate(sticky, true);
+                if (Intent.ACTION_SCREEN_ON.equals(act)) {
+                    triggerBackgroundLanSync(false);
+                }
             }
         }
     };
@@ -72,11 +76,40 @@ public class BatteryMonitorService extends Service {
             try {
                 Intent sticky = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
                 if (sticky != null) handleBatteryUpdate(sticky, true);
-                checkDailyMobileQuota(System.currentTimeMillis());
+                checkAllDataQuotas(System.currentTimeMillis());
+                BatteryWidgetProvider.updateAllWidgets(BatteryMonitorService.this);
             } catch (Exception ignored) {}
             handler.postDelayed(this, 10 * 60 * 1000L);
         }
     };
+
+    private final Runnable lanSyncTick = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                triggerBackgroundLanSync(true);
+            } catch (Exception ignored) {}
+            handler.postDelayed(this, 3 * 60 * 1000L);
+        }
+    };
+
+    private void triggerBackgroundLanSync(boolean force) {
+        long now = System.currentTimeMillis();
+        if (!force && (now - lastAutoSyncAttemptTs) < 120_000L) return;
+        if (!"WIFI".equals(readNetType(this))) return;
+        lastAutoSyncAttemptTs = now;
+        final SharedPreferences sp = getSharedPreferences("bg_prefs", MODE_PRIVATE);
+        final boolean paired = sp.getBoolean("sync_enabled", false) && !sp.getString("sync_server_url", "").isEmpty();
+        new Thread(() -> {
+            try {
+                if (paired) {
+                    LanSyncManager.syncNow(BatteryMonitorService.this, null, null, "AUTO_WIFI");
+                } else {
+                    LanSyncManager.tryAutoLinkOnWifi(BatteryMonitorService.this);
+                }
+            } catch (Exception ignored) {}
+        }).start();
+    }
 
     @Override
     public void onCreate() {
@@ -99,6 +132,7 @@ public class BatteryMonitorService extends Service {
         Intent sticky = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (sticky != null) handleBatteryUpdate(sticky, true);
         handler.postDelayed(periodicTick, 10 * 60 * 1000L);
+        handler.postDelayed(lanSyncTick, 4_000L);
     }
 
     @Override
@@ -111,7 +145,10 @@ public class BatteryMonitorService extends Service {
     public void onDestroy() {
         isRunning = false;
         try { unregisterReceiver(receiver); } catch (Exception ignored) {}
-        if (handler != null) handler.removeCallbacks(periodicTick);
+        if (handler != null) {
+            handler.removeCallbacks(periodicTick);
+            handler.removeCallbacks(lanSyncTick);
+        }
         super.onDestroy();
     }
 
@@ -176,14 +213,55 @@ public class BatteryMonitorService extends Service {
     public static String readNetType(Context ctx) {
         try {
             ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(CONNECTIVITY_SERVICE);
-            Network n = cm.getActiveNetwork();
-            if (n == null) return "NONE";
-            NetworkCapabilities nc = cm.getNetworkCapabilities(n);
-            if (nc == null) return "NONE";
-            if (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "WIFI";
-            if (nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "MOBILE";
-            return "OTHER";
+            if (cm == null) return "NONE";
+            Network active = cm.getActiveNetwork();
+            if (active != null) {
+                NetworkCapabilities nc = cm.getNetworkCapabilities(active);
+                if (nc != null) {
+                    if (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "WIFI";
+                    if (nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "MOBILE";
+                }
+            }
+            // Fallback when VPN (Karing / V2Ray) is active: inspect underlying networks!
+            Network[] all = cm.getAllNetworks();
+            boolean hasMob = false;
+            if (all != null) {
+                for (Network n : all) {
+                    NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                    if (nc == null) continue;
+                    if (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                            && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                        return "WIFI";
+                    }
+                    if (nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+                            && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                        hasMob = true;
+                    }
+                }
+            }
+            if (hasMob) return "MOBILE";
+            return active != null ? "OTHER" : "NONE";
         } catch (Exception e) { return "NONE"; }
+    }
+
+    public static boolean isVpnActive(Context ctx) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            Network active = cm.getActiveNetwork();
+            if (active != null) {
+                NetworkCapabilities nc = cm.getNetworkCapabilities(active);
+                if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+            }
+            Network[] all = cm.getAllNetworks();
+            if (all != null) {
+                for (Network n : all) {
+                    NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                    if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
     }
 
     private void handleBatteryUpdate(Intent intent, boolean forceLog) {
@@ -249,7 +327,8 @@ public class BatteryMonitorService extends Service {
             lastLoggedCharging = charging ? 1 : 0;
             lastLogTs = now;
             updateMonitorNotif(lvl, charging, tempC10 / 10.0, watts, currMa);
-            if ("MOBILE".equals(netType)) checkDailyMobileQuota(now);
+            BatteryWidgetProvider.updateAllWidgets(this);
+            checkAllDataQuotas(now);
         }
     }
 
@@ -304,45 +383,81 @@ public class BatteryMonitorService extends Service {
         }
     }
 
-    private void checkDailyMobileQuota(long now) {
-        if (now - lastQuotaCheckTs < 30 * 60 * 1000L) return;
+    private void checkAllDataQuotas(long now) {
+        if (now - lastQuotaCheckTs < 15 * 60 * 1000L) return;
         lastQuotaCheckTs = now;
         try {
             SharedPreferences sp = getSharedPreferences("bg_prefs", MODE_PRIVATE);
             if (!sp.getBoolean("alert_data_quota", true)) return;
-            int dailyMb = sp.getInt("daily_mob_mb", 1024); // default 1 GB/day
-            if (dailyMb <= 0) return;
+            if (!QuotaHelper.hasUsagePermission(this)) return;
 
-            AppOpsManager appOps = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
-            if (appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), getPackageName()) != AppOpsManager.MODE_ALLOWED) {
-                return;
-            }
+            boolean en = "en".equals(sp.getString("lang", "ar"));
+            int warnPct = Math.max(50, Math.min(99, sp.getInt("quota_warn_pct", 80)));
 
             Calendar cal = Calendar.getInstance();
             int dayKey = cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR);
-            if (sp.getInt("quota_alert_day", -1) == dayKey) return; // already alerted today
+            long cycleStart = QuotaHelper.getStartOfBillingCycleMs(this);
+            int cycleKey = (int) (cycleStart / 86400_000L);
 
-            cal.set(Calendar.HOUR_OF_DAY, 0);
-            cal.set(Calendar.MINUTE, 0);
-            cal.set(Calendar.SECOND, 0);
-            cal.set(Calendar.MILLISECOND, 0);
-            long dayStart = cal.getTimeInMillis();
+            long[] todayBytes = QuotaHelper.queryTotalNetworkBytes(this, QuotaHelper.getStartOfTodayMs(), now);
+            long[] cycleBytes = QuotaHelper.queryTotalNetworkBytes(this, cycleStart, now);
 
-            NetworkStatsManager nsm = (NetworkStatsManager) getSystemService(Context.NETWORK_STATS_SERVICE);
-            NetworkStats.Bucket b = nsm.querySummaryForDevice(ConnectivityManager.TYPE_MOBILE, null, dayStart, now);
-            if (b == null) return;
-            long usedBytes = b.getRxBytes() + b.getTxBytes();
-            long usedMb = usedBytes / (1024L * 1024L);
-            if (usedMb >= dailyMb) {
-                sp.edit().putInt("quota_alert_day", dayKey).apply();
-                String lang = sp.getString("lang", "ar");
-                String title = "en".equals(lang) ? "Daily Mobile Data Limit Reached" : "تجاوزت حد بيانات الهاتف اليومي!";
-                String msg = "en".equals(lang)
-                    ? String.format(Locale.US, "Used %d MB today (Limit: %d MB). Tap to inspect top apps.", usedMb, dailyMb)
-                    : String.format(Locale.US, "استهلكت %d ميجا داتا اليوم (الحد المحدد: %d ميجا) — اضغط لمعرفة أكثر التطبيقات سحباً.", usedMb, dailyMb);
-                sendAlert(204, title, msg);
+            // 1. Daily Wi-Fi Quota
+            if (sp.getBoolean("daily_wifi_enabled", false)) {
+                long limBytes = sp.getInt("daily_wifi_mb", 5120) * 1024L * 1024L;
+                checkQuotaTier(sp, "q_dwifi", dayKey, todayBytes[0], limBytes, warnPct, 210,
+                        en ? "Daily Wi-Fi" : "واي فاي اليومي", en);
+            }
+            // 2. Monthly Wi-Fi Quota
+            if (sp.getBoolean("monthly_wifi_enabled", true)) {
+                long limBytes = sp.getInt("monthly_wifi_gb", 250) * 1024L * 1024L * 1024L;
+                checkQuotaTier(sp, "q_mwifi", cycleKey, cycleBytes[0], limBytes, warnPct, 211,
+                        en ? "Monthly Wi-Fi" : "باقة الواي فاي الشهرية", en);
+            }
+            // 3. Daily Mobile Quota
+            if (sp.getBoolean("daily_mob_enabled", true)) {
+                long limBytes = sp.getInt("daily_mob_mb", 1024) * 1024L * 1024L;
+                checkQuotaTier(sp, "q_dmob", dayKey, todayBytes[1], limBytes, warnPct, 212,
+                        en ? "Daily Mobile Data" : "بيانات الهاتف اليومية", en);
+            }
+            // 4. Monthly Mobile Quota
+            if (sp.getBoolean("monthly_mob_enabled", false)) {
+                long limBytes = sp.getInt("monthly_mob_gb", 20) * 1024L * 1024L * 1024L;
+                checkQuotaTier(sp, "q_mmob", cycleKey, cycleBytes[1], limBytes, warnPct, 213,
+                        en ? "Monthly Mobile Data" : "باقة بيانات الهاتف الشهرية", en);
             }
         } catch (Exception ignored) {}
+    }
+
+    private void checkQuotaTier(SharedPreferences sp, String prefKey, int periodKey,
+                                long usedBytes, long limitBytes, int warnPct, int notifId,
+                                String label, boolean en) {
+        if (limitBytes <= 0) return;
+        double pct = (usedBytes * 100.0) / limitBytes;
+        String usedStr = QuotaHelper.fmtBytes(usedBytes);
+        String limStr = QuotaHelper.fmtBytes(limitBytes);
+
+        if (pct >= 100.0) {
+            if (sp.getInt(prefKey + "_max", -1) != periodKey) {
+                sp.edit().putInt(prefKey + "_max", periodKey).putInt(prefKey + "_warn", periodKey).apply();
+                String title = en ? (label + " Limit Reached (100%)") : ("تجاوزت حد " + label + "!");
+                String msg = en
+                        ? String.format(Locale.US, "Used %s of %s (%.0f%%). Tap to inspect top apps.", usedStr, limStr, pct)
+                        : String.format(Locale.US, "استهلكت %s من أصل %s (%.0f%%) — اضغط لمراجعة التطبيقات.", usedStr, limStr, pct);
+                sendAlert(notifId, title, msg);
+            }
+        } else if (pct >= warnPct) {
+            if (sp.getInt(prefKey + "_warn", -1) != periodKey) {
+                sp.edit().putInt(prefKey + "_warn", periodKey).apply();
+                String title = en
+                        ? String.format(Locale.US, "%s Warning (%.0f%%)", label, pct)
+                        : String.format(Locale.US, "تحذير %s (%.0f%%)", label, pct);
+                String msg = en
+                        ? String.format(Locale.US, "Reached %s of %s (%d%% warning threshold).", usedStr, limStr, warnPct)
+                        : String.format(Locale.US, "وصلت إلى %s من %s (نسبة التحذير %d%%).", usedStr, limStr, warnPct);
+                sendAlert(notifId, title, msg);
+            }
+        }
     }
 
     private void createChannels() {

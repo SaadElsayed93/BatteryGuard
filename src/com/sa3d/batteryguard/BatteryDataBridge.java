@@ -59,12 +59,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class BatteryDataBridge {
-    private static final String APP_VER = "1.2";
+    private static final String APP_VER = "1.3";
 
     private final Context ctx;
     private final WebView webView;
     private final BatteryDbHelper db;
-    private final ExecutorService executor = Executors.newFixedThreadPool(2);
+    private final ExecutorService executor = Executors.newFixedThreadPool(3);
 
     private final Map<String, String> iconCache = new ConcurrentHashMap<>();
     private final Map<Integer, String> uidPkgCache = new ConcurrentHashMap<>();
@@ -78,6 +78,7 @@ public class BatteryDataBridge {
     private volatile long cachedUnplugTs = 0;
     private volatile long cachedWifi24 = 0;
     private volatile long cachedMob24 = 0;
+    private volatile long cachedTodayWifi = 0;
     private volatile long cachedTodayMob = 0;
     private volatile long cachedMonthWifi = 0;
     private volatile long cachedMonthMob = 0;
@@ -294,8 +295,9 @@ public class BatteryDataBridge {
                     cachedWifi24 = t24[0];
                     cachedMob24 = t24[1];
                     long[] tDay = queryTotalNetworkBytes(getStartOfTodayMs(), now);
+                    cachedTodayWifi = tDay[0];
                     cachedTodayMob = tDay[1];
-                    long[] tMon = queryTotalNetworkBytes(getStartOfMonthMs(), now);
+                    long[] tMon = queryTotalNetworkBytes(QuotaHelper.getStartOfBillingCycleMs(ctx), now);
                     cachedMonthWifi = tMon[0];
                     cachedMonthMob = tMon[1];
                 }
@@ -329,6 +331,7 @@ public class BatteryDataBridge {
             o.put("tech", tech != null ? tech : "Li-poly");
             o.put("screen_on", screenOn);
             o.put("net_type", netType);
+            o.put("vpn_active", BatteryMonitorService.isVpnActive(ctx));
             o.put("rx_bps", rxBps);
             o.put("tx_bps", txBps);
             o.put("boot_deep_pct", Math.round(bootDeepPct));
@@ -341,11 +344,23 @@ public class BatteryDataBridge {
             o.put("since_kpis", cachedSinceKpis != null ? cachedSinceKpis : new JSONObject());
             o.put("wifi_24h_bytes", cachedWifi24);
             o.put("mobile_24h_bytes", cachedMob24);
+            o.put("today_wifi_bytes", cachedTodayWifi);
             o.put("today_mob_bytes", cachedTodayMob);
             o.put("month_wifi_bytes", cachedMonthWifi);
             o.put("month_mob_bytes", cachedMonthMob);
-            o.put("daily_mob_mb", sp.getInt("daily_mob_mb", 1024));
+            o.put("daily_wifi_enabled", sp.getBoolean("daily_wifi_enabled", false));
+            o.put("daily_wifi_mb", sp.getInt("daily_wifi_mb", 5120));
+            o.put("monthly_wifi_enabled", sp.getBoolean("monthly_wifi_enabled", true));
             o.put("monthly_wifi_gb", sp.getInt("monthly_wifi_gb", 250));
+            o.put("daily_mob_enabled", sp.getBoolean("daily_mob_enabled", true));
+            o.put("daily_mob_mb", sp.getInt("daily_mob_mb", 1024));
+            o.put("monthly_mob_enabled", sp.getBoolean("monthly_mob_enabled", false));
+            o.put("monthly_mob_gb", sp.getInt("monthly_mob_gb", 20));
+            o.put("quota_warn_pct", sp.getInt("quota_warn_pct", 80));
+            o.put("billing_day", sp.getInt("billing_day", 1));
+            o.put("sync_enabled", sp.getBoolean("sync_enabled", false));
+            o.put("sync_hub_name", sp.getString("sync_hub_name", ""));
+            o.put("device_alias", LanSyncManager.getDeviceAlias(ctx));
             o.put("model", Build.MODEL);
             o.put("app_version", APP_VER);
             return o.toString();
@@ -381,6 +396,216 @@ public class BatteryDataBridge {
     @JavascriptInterface
     public void getAppDetailsAsync(final int reqId, final String pkg, final int uid, final long startMs, final long endMs) {
         executor.execute(() -> deliverAsync(reqId, getAppDetailsData(pkg, uid, startMs, endMs)));
+    }
+
+    @JavascriptInterface
+    public void getCompareOptionsAsync(final int reqId) {
+        executor.execute(() -> deliverAsync(reqId, computeCompareOptions()));
+    }
+
+    @JavascriptInterface
+    public void comparePeriodsAsync(final int reqId, final long startA, final long endA, final long startB, final long endB) {
+        executor.execute(() -> deliverAsync(reqId, computePeriodComparison(startA, endA, startB, endB)));
+    }
+
+    @JavascriptInterface
+    public void discoverDesktopHubsAsync(final int reqId) {
+        executor.execute(() -> {
+            try {
+                JSONObject res = new JSONObject();
+                res.put("ok", true);
+                res.put("hubs", LanSyncManager.discoverHubs(1800));
+                deliverAsync(reqId, res.toString());
+            } catch (Exception e) {
+                deliverAsync(reqId, "{\"ok\":false,\"hubs\":[]}");
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void pairDesktopHubAsync(final int reqId, final String serverUrl, final String pin, final String alias, final String owner) {
+        executor.execute(() -> {
+            JSONObject r = LanSyncManager.pairWithHub(ctx, serverUrl, pin, alias, owner);
+            invalidateCache();
+            deliverAsync(reqId, r.toString());
+        });
+    }
+
+    @JavascriptInterface
+    public void autoLinkDesktopHubAsync(final int reqId, final String serverUrl, final String alias, final String owner) {
+        executor.execute(() -> {
+            JSONObject r = LanSyncManager.autoLinkWithHub(ctx, serverUrl, alias, owner);
+            invalidateCache();
+            deliverAsync(reqId, r.toString());
+        });
+    }
+
+    @JavascriptInterface
+    public void syncNowAsync(final int reqId) {
+        executor.execute(() -> {
+            JSONObject r = LanSyncManager.syncNow(ctx, null, null, "MANUAL_WIFI");
+            invalidateCache();
+            deliverAsync(reqId, r.toString());
+        });
+    }
+
+    @JavascriptInterface
+    public String unpairDesktopHub() {
+        LanSyncManager.unpair(ctx);
+        invalidateCache();
+        return "{\"ok\":true}";
+    }
+
+    @JavascriptInterface
+    public String getSyncStatus() {
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences("bg_prefs", Context.MODE_PRIVATE);
+            JSONObject o = new JSONObject();
+            o.put("device_id", LanSyncManager.getOrCreateDeviceId(ctx));
+            o.put("device_alias", LanSyncManager.getDeviceAlias(ctx));
+            o.put("owner_name", LanSyncManager.getOwnerName(ctx));
+            o.put("brand", Build.MANUFACTURER);
+            o.put("model", Build.MODEL);
+            o.put("sync_enabled", sp.getBoolean("sync_enabled", false));
+            o.put("sync_server_url", sp.getString("sync_server_url", ""));
+            o.put("sync_hub_name", sp.getString("sync_hub_name", ""));
+            o.put("last_sync_ts", sp.getLong("last_sync_ts", 0));
+            o.put("last_sync_status", sp.getString("last_sync_status", ""));
+            return o.toString();
+        } catch (Exception e) {
+            return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+        }
+    }
+
+    @JavascriptInterface
+    public void refreshWidgets() {
+        executor.execute(() -> BatteryWidgetProvider.updateAllWidgets(ctx));
+    }
+
+    private String computeCompareOptions() {
+        try {
+            JSONObject out = new JSONObject();
+            SQLiteDatabase rdb = db.getReadableDatabase();
+
+            // 1. Available calendar dates (up to last 30 days with recorded samples)
+            JSONArray days = new JSONArray();
+            SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            Cursor dc = rdb.rawQuery("SELECT ts FROM samples ORDER BY ts DESC LIMIT 8000", null);
+            List<String> dayOrder = new ArrayList<>();
+            Map<String, Integer> dayCounts = new HashMap<>();
+            Map<String, Long> dayStartMap = new HashMap<>();
+            Calendar cal = Calendar.getInstance();
+            while (dc.moveToNext()) {
+                long ts = dc.getLong(0);
+                cal.setTimeInMillis(ts);
+                cal.set(Calendar.HOUR_OF_DAY, 0);
+                cal.set(Calendar.MINUTE, 0);
+                cal.set(Calendar.SECOND, 0);
+                cal.set(Calendar.MILLISECOND, 0);
+                long ds = cal.getTimeInMillis();
+                String key = df.format(new Date(ds));
+                if (!dayCounts.containsKey(key)) {
+                    dayOrder.add(key);
+                    dayStartMap.put(key, ds);
+                    dayCounts.put(key, 1);
+                } else {
+                    dayCounts.put(key, dayCounts.get(key) + 1);
+                }
+            }
+            dc.close();
+            int dayLim = Math.min(dayOrder.size(), 30);
+            for (int i = 0; i < dayLim; i++) {
+                String k = dayOrder.get(i);
+                long ds = dayStartMap.get(k);
+                JSONObject d = new JSONObject();
+                d.put("date", k);
+                d.put("start_ms", ds);
+                d.put("end_ms", ds + 86400_000L - 1);
+                d.put("samples", dayCounts.get(k));
+                days.put(d);
+            }
+
+            // 2. Discharge cycles (segments starting right after charger unplug)
+            JSONArray cycles = new JSONArray();
+            Cursor cc = rdb.rawQuery("SELECT ts, level, charging FROM samples ORDER BY ts ASC", null);
+            long curStart = -1, curEnd = -1;
+            int curStartLvl = -1, curEndLvl = -1;
+            int prevChg = -1;
+            List<JSONObject> cycList = new ArrayList<>();
+            SimpleDateFormat cf = new SimpleDateFormat("MM/dd HH:mm", Locale.US);
+            while (cc.moveToNext()) {
+                long ts = cc.getLong(0);
+                int lvl = cc.getInt(1);
+                int chg = cc.getInt(2);
+                if (chg == 0) {
+                    if (curStart < 0 || prevChg == 1) {
+                        if (curStart > 0 && curEnd - curStart >= 30 * 60_000L && (curStartLvl - curEndLvl) >= 5) {
+                            JSONObject cyc = new JSONObject();
+                            cyc.put("start_ms", curStart);
+                            cyc.put("end_ms", curEnd);
+                            cyc.put("start_lvl", curStartLvl);
+                            cyc.put("end_lvl", curEndLvl);
+                            cyc.put("label", cf.format(new Date(curStart)) + " (" + curStartLvl + "% → " + curEndLvl + "%)");
+                            cycList.add(cyc);
+                        }
+                        curStart = ts;
+                        curStartLvl = lvl;
+                    }
+                    curEnd = ts;
+                    curEndLvl = lvl;
+                } else if (prevChg == 0 && curStart > 0) {
+                    if (curEnd - curStart >= 30 * 60_000L && (curStartLvl - curEndLvl) >= 5) {
+                        JSONObject cyc = new JSONObject();
+                        cyc.put("start_ms", curStart);
+                        cyc.put("end_ms", curEnd);
+                        cyc.put("start_lvl", curStartLvl);
+                        cyc.put("end_lvl", curEndLvl);
+                        cyc.put("label", cf.format(new Date(curStart)) + " (" + curStartLvl + "% → " + curEndLvl + "%)");
+                        cycList.add(cyc);
+                    }
+                    curStart = -1;
+                }
+                prevChg = chg;
+            }
+            cc.close();
+            if (curStart > 0 && curEnd > curStart && (curEnd - curStart >= 15 * 60_000L)) {
+                JSONObject cyc = new JSONObject();
+                cyc.put("start_ms", curStart);
+                cyc.put("end_ms", curEnd);
+                cyc.put("start_lvl", curStartLvl);
+                cyc.put("end_lvl", curEndLvl);
+                cyc.put("label", cf.format(new Date(curStart)) + " (" + curStartLvl + "% → " + curEndLvl + "%)");
+                cycList.add(cyc);
+            }
+            Collections.reverse(cycList);
+            int cycLim = Math.min(cycList.size(), 15);
+            for (int i = 0; i < cycLim; i++) cycles.put(cycList.get(i));
+
+            out.put("days", days);
+            out.put("cycles", cycles);
+            return out.toString();
+        } catch (Exception e) {
+            return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+        }
+    }
+
+    private String computePeriodComparison(long startA, long endA, long startB, long endB) {
+        try {
+            JSONObject a = computeStatsForRange(startA, endA, "ALL", "ALL", false);
+            JSONObject b = computeStatsForRange(startB, endB, "ALL", "ALL", false);
+            long[] netA = queryTotalNetworkBytes(startA, endA);
+            long[] netB = queryTotalNetworkBytes(startB, endB);
+            a.put("wifi_bytes", netA[0]);
+            a.put("mob_bytes", netA[1]);
+            b.put("wifi_bytes", netB[0]);
+            b.put("mob_bytes", netB[1]);
+            JSONObject out = new JSONObject();
+            out.put("a", a);
+            out.put("b", b);
+            return out.toString();
+        } catch (Exception e) {
+            return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+        }
     }
 
     private String computeSmartInsights() {
@@ -814,15 +1039,18 @@ public class BatteryDataBridge {
                 appsArr.put(ao);
             }
 
-            // Include live quota context (today mobile + this month wifi)
+            // Include live quota context + VPN/Config vs Direct split
             SharedPreferences sp = ctx.getSharedPreferences("bg_prefs", Context.MODE_PRIVATE);
             long now = System.currentTimeMillis();
             long[] todayT = queryTotalNetworkBytes(getStartOfTodayMs(), now);
-            long[] monthT = queryTotalNetworkBytes(getStartOfMonthMs(), now);
+            long[] monthT = queryTotalNetworkBytes(QuotaHelper.getStartOfBillingCycleMs(ctx), now);
+            JSONObject vpnSplit = QuotaHelper.queryVpnSplitStats(ctx, startMs, endMs);
 
             out.put("permission_missing", false);
             out.put("start_ms", startMs);
             out.put("end_ms", endMs);
+            out.put("vpn_active", BatteryMonitorService.isVpnActive(ctx));
+            out.put("vpn_split", vpnSplit);
             out.put("wifi_rx", totWifiRx);
             out.put("wifi_tx", totWifiTx);
             out.put("wifi_total", totWifiRx + totWifiTx);
@@ -832,10 +1060,21 @@ public class BatteryDataBridge {
             out.put("bg_total", totBg);
             out.put("fg_total", totFg);
             out.put("grand_total", totWifiRx + totWifiTx + totMobRx + totMobTx);
+            out.put("today_wifi_bytes", todayT[0]);
             out.put("today_mob_bytes", todayT[1]);
             out.put("month_wifi_bytes", monthT[0]);
-            out.put("daily_mob_mb", sp.getInt("daily_mob_mb", 1024));
+            out.put("month_mob_bytes", monthT[1]);
+            out.put("daily_wifi_enabled", sp.getBoolean("daily_wifi_enabled", false));
+            out.put("daily_wifi_mb", sp.getInt("daily_wifi_mb", 5120));
+            out.put("monthly_wifi_enabled", sp.getBoolean("monthly_wifi_enabled", true));
             out.put("monthly_wifi_gb", sp.getInt("monthly_wifi_gb", 250));
+            out.put("daily_mob_enabled", sp.getBoolean("daily_mob_enabled", true));
+            out.put("daily_mob_mb", sp.getInt("daily_mob_mb", 1024));
+            out.put("monthly_mob_enabled", sp.getBoolean("monthly_mob_enabled", false));
+            out.put("monthly_mob_gb", sp.getInt("monthly_mob_gb", 20));
+            out.put("quota_warn_pct", sp.getInt("quota_warn_pct", 80));
+            out.put("billing_day", sp.getInt("billing_day", 1));
+            out.put("alert_data_quota", sp.getBoolean("alert_data_quota", true));
             out.put("buckets", chartBuckets);
             out.put("apps", appsArr);
             return out.toString();
@@ -1072,8 +1311,24 @@ public class BatteryDataBridge {
             o.put("alert_high_temp", sp.getBoolean("alert_high_temp", true));
             o.put("max_temp_c", sp.getInt("max_temp_c", 42));
             o.put("alert_data_quota", sp.getBoolean("alert_data_quota", true));
-            o.put("daily_mob_mb", sp.getInt("daily_mob_mb", 1024));
+            o.put("daily_wifi_enabled", sp.getBoolean("daily_wifi_enabled", false));
+            o.put("daily_wifi_mb", sp.getInt("daily_wifi_mb", 5120));
+            o.put("monthly_wifi_enabled", sp.getBoolean("monthly_wifi_enabled", true));
             o.put("monthly_wifi_gb", sp.getInt("monthly_wifi_gb", 250));
+            o.put("daily_mob_enabled", sp.getBoolean("daily_mob_enabled", true));
+            o.put("daily_mob_mb", sp.getInt("daily_mob_mb", 1024));
+            o.put("monthly_mob_enabled", sp.getBoolean("monthly_mob_enabled", false));
+            o.put("monthly_mob_gb", sp.getInt("monthly_mob_gb", 20));
+            o.put("quota_warn_pct", sp.getInt("quota_warn_pct", 80));
+            o.put("billing_day", sp.getInt("billing_day", 1));
+            o.put("device_id", LanSyncManager.getOrCreateDeviceId(ctx));
+            o.put("device_alias", LanSyncManager.getDeviceAlias(ctx));
+            o.put("owner_name", LanSyncManager.getOwnerName(ctx));
+            o.put("sync_enabled", sp.getBoolean("sync_enabled", false));
+            o.put("sync_server_url", sp.getString("sync_server_url", ""));
+            o.put("sync_hub_name", sp.getString("sync_hub_name", ""));
+            o.put("last_sync_ts", sp.getLong("last_sync_ts", 0));
+            o.put("last_sync_status", sp.getString("last_sync_status", ""));
             o.put("notif_compact", sp.getBoolean("notif_compact", false));
             o.put("lang", sp.getString("lang", "ar"));
             o.put("theme", sp.getString("theme", "emerald"));
@@ -1103,13 +1358,24 @@ public class BatteryDataBridge {
             if (j.has("alert_high_temp")) ed.putBoolean("alert_high_temp", j.getBoolean("alert_high_temp"));
             if (j.has("max_temp_c")) ed.putInt("max_temp_c", Math.max(35, Math.min(55, j.getInt("max_temp_c"))));
             if (j.has("alert_data_quota")) ed.putBoolean("alert_data_quota", j.getBoolean("alert_data_quota"));
-            if (j.has("daily_mob_mb")) ed.putInt("daily_mob_mb", Math.max(50, Math.min(50000, j.getInt("daily_mob_mb"))));
-            if (j.has("monthly_wifi_gb")) ed.putInt("monthly_wifi_gb", Math.max(10, Math.min(5000, j.getInt("monthly_wifi_gb"))));
+            if (j.has("daily_wifi_enabled")) ed.putBoolean("daily_wifi_enabled", j.getBoolean("daily_wifi_enabled"));
+            if (j.has("daily_wifi_mb")) ed.putInt("daily_wifi_mb", Math.max(50, Math.min(500000, j.getInt("daily_wifi_mb"))));
+            if (j.has("monthly_wifi_enabled")) ed.putBoolean("monthly_wifi_enabled", j.getBoolean("monthly_wifi_enabled"));
+            if (j.has("monthly_wifi_gb")) ed.putInt("monthly_wifi_gb", Math.max(1, Math.min(10000, j.getInt("monthly_wifi_gb"))));
+            if (j.has("daily_mob_enabled")) ed.putBoolean("daily_mob_enabled", j.getBoolean("daily_mob_enabled"));
+            if (j.has("daily_mob_mb")) ed.putInt("daily_mob_mb", Math.max(50, Math.min(500000, j.getInt("daily_mob_mb"))));
+            if (j.has("monthly_mob_enabled")) ed.putBoolean("monthly_mob_enabled", j.getBoolean("monthly_mob_enabled"));
+            if (j.has("monthly_mob_gb")) ed.putInt("monthly_mob_gb", Math.max(1, Math.min(5000, j.getInt("monthly_mob_gb"))));
+            if (j.has("quota_warn_pct")) ed.putInt("quota_warn_pct", Math.max(50, Math.min(99, j.getInt("quota_warn_pct"))));
+            if (j.has("billing_day")) ed.putInt("billing_day", Math.max(1, Math.min(28, j.getInt("billing_day"))));
+            if (j.has("device_alias")) ed.putString("device_alias", j.getString("device_alias").trim());
+            if (j.has("owner_name")) ed.putString("owner_name", j.getString("owner_name").trim());
             if (j.has("notif_compact")) ed.putBoolean("notif_compact", j.getBoolean("notif_compact"));
             if (j.has("lang")) ed.putString("lang", j.getString("lang"));
             if (j.has("theme")) ed.putString("theme", j.getString("theme"));
             ed.apply();
             invalidateCache();
+            executor.execute(() -> BatteryWidgetProvider.updateAllWidgets(ctx));
             return "{\"ok\":true}";
         } catch (Exception e) {
             return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";

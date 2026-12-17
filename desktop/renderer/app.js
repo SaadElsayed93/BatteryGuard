@@ -1,0 +1,938 @@
+let state = null;
+let currentView = 'overview';
+let selectedDeviceId = null;
+let lbSort = 'month_wifi';
+let devAppPeriod = 'month';
+let devAppSort = 'total';
+let devAppSearch = '';
+let lang = 'ar';
+
+const DEVICE_COLORS = ['#38BDF8', '#10B981', '#F59E0B', '#A78BFA', '#F43F5E', '#2DD4BF', '#FB923C', '#818CF8'];
+
+const I18N = {
+  ar: {
+    sb_sub: 'مركز مراقبة إنترنت وبطارية الموبايلات',
+    lan_active: 'السيرفر المحلي نشط',
+    pair_pin: 'كود الربط (PIN)',
+    nav_overview: 'ملخص الشبكة والباقة',
+    nav_connect: 'ربط موبايل (Wi-Fi / USB)',
+    nav_alerts: 'التنبيهات والتقارير',
+    linked_devices: 'الأجهزة المرتبطة (اللاب + الموبايلات)',
+    all_vpn_title: '🔒 استهلاك الكونفيج (Karing / V2Ray / VPN) vs 🌐 النت العادي — كل الأجهزة (بما فيها اللاب)',
+    btn_add_phone: '+ ربط موبايل جديد',
+    btn_csv: 'تصدير CSV',
+    btn_json: 'تصدير JSON',
+    hh_title: 'باقة الإنترنت المنزلية الإجمالية (كل الموبايلات معاً)',
+    hh_edit_btn: '⚙ تعديل الباقة الإجمالية',
+    hh_month_gb: 'حد الباقة الشهري (GB)',
+    hh_daily_gb: 'حد يومي للبيت (GB)',
+    warn_pct_lbl: 'نسبة التحذير (%)',
+    bill_day_lbl: 'يوم تجديد الباقة (1–28)',
+    save_hh_btn: 'حفظ إعدادات باقة البيت ✓',
+    kpi_wifi_month: 'إجمالي Wi-Fi هذا الشهر',
+    kpi_wifi_today: 'إجمالي Wi-Fi اليوم',
+    kpi_mob_month: 'إجمالي داتا الموبايل (الشهر)',
+    kpi_top_user: 'أكثر موبايل استهلاكاً',
+    lb_title: '🏆 ترتيب أكثر الموبايلات استهلاكاً للإنترنت',
+    lbs_mw: 'Wi-Fi الشهر', lbs_tw: 'Wi-Fi اليوم', lbs_mm: 'داتا الشهر', lbs_all: 'الإجمالي',
+    chart_7d_all: 'استهلاك كل الموبايلات خلال آخر 7 أيام',
+    wifi_pair_title: '📶 الربط اللاسلكي عبر Wi-Fi / LAN المنزل (تلقائي)',
+    wifi_pair_desc: 'الموبايل والكمبيوتر لازم يكونوا على نفس الراوتر (2.4 GHz أو 5 GHz أو كابل LAN). الموبايل هيلقط الكمبيوتر تلقائياً بدون كتابة IP!',
+    autolink_title: '⚡ الربط التلقائي لموبايلات البيت (بدون PIN أو IP)',
+    autolink_desc: 'أي موبايل عليه BatteryGuard يدخل واي فاي البيت هيتربط ويظهر هنا أوتوماتيك! اقفله بعد ما تربط كل موبايلات البيت.',
+    btn_fw: 'فتح البورت في الجدار الناري ↻',
+    copy_pin: 'نسخ الكود', regen_pin: 'توليد كود جديد ↻',
+    lan_addrs: 'عناوين الكمبيوتر على الشبكة المحلية:',
+    usb_title: '🔌 السحب الفوري والتثبيت عبر كابل USB',
+    usb_scan: 'تحديث أجهزة USB ↻',
+    usb_desc: 'وصّل أي موبايل بكابل USB (مع تفعيل USB Debugging) عشان تسحب استهلاكه فورًا وتبعت له حدود الباقة الجديدة في ثانية واحدة — أو تثبّت عليه تطبيق BatteryGuard v1.3 بضغطة واحدة!',
+    alerts_log_title: '🔔 سجل تحذيرات وتنبيهات الباقة',
+    clear_alerts: 'مسح السجل',
+    dev_title: 'عن المطوّر — BatteryGuard Desktop Hub v1.3'
+  },
+  en: {
+    sb_sub: 'Multi-Phone Network & Battery Hub',
+    lan_active: 'Local LAN Server Active',
+    pair_pin: 'Pairing PIN',
+    nav_overview: 'Network & Quota Overview',
+    nav_connect: 'Connect Phone (Wi-Fi / USB)',
+    nav_alerts: 'Alerts & Reports',
+    linked_devices: 'Linked Devices (PC + Phones)',
+    all_vpn_title: '🔒 VPN / Config (Karing / V2Ray) vs 🌐 Direct — All Devices (Incl. PC)',
+    btn_add_phone: '+ Pair New Phone',
+    btn_csv: 'Export CSV',
+    btn_json: 'Export JSON',
+    hh_title: 'Shared Household Wi-Fi Package (All Phones Combined)',
+    hh_edit_btn: '⚙ Edit Household Quota',
+    hh_month_gb: 'Monthly Package (GB)',
+    hh_daily_gb: 'Household Daily Cap (GB)',
+    warn_pct_lbl: 'Warning Threshold (%)',
+    bill_day_lbl: 'Billing Renewal Day (1–28)',
+    save_hh_btn: 'Save Household Quota ✓',
+    kpi_wifi_month: 'Combined Wi-Fi (Month)',
+    kpi_wifi_today: 'Combined Wi-Fi (Today)',
+    kpi_mob_month: 'Combined Mobile (Month)',
+    kpi_top_user: 'Top Consumer Phone',
+    lb_title: '🏆 Phone Usage Leaderboard',
+    lbs_mw: 'Month Wi-Fi', lbs_tw: 'Today Wi-Fi', lbs_mm: 'Month Mobile', lbs_all: 'Grand Total',
+    chart_7d_all: 'Combined 7-Day Usage (All Phones)',
+    wifi_pair_title: '📶 Wireless Home Wi-Fi / LAN Pairing (Auto-Discover)',
+    wifi_pair_desc: 'Keep your phone and PC on the same home router (2.4GHz, 5GHz, or Ethernet LAN). BatteryGuard auto-discovers this PC even if its IP changes!',
+    autolink_title: '⚡ Zero-Touch Home Auto-Link (No PIN / IP Needed)',
+    autolink_desc: 'Any home phone running BatteryGuard on your Wi-Fi links automatically! Turn OFF after your family phones are linked.',
+    btn_fw: 'Allow in Windows Firewall ↻',
+    copy_pin: 'Copy PIN', regen_pin: 'Regenerate PIN ↻',
+    lan_addrs: 'PC Local Network Addresses:',
+    usb_title: '🔌 Instant USB Cable Sync & APK Installer',
+    usb_scan: 'Scan USB Devices ↻',
+    usb_desc: 'Connect any Android phone via USB (with USB Debugging) to pull full network stats & push quota limits instantly — or install BatteryGuard v1.3 APK in 1 click!',
+    alerts_log_title: '🔔 Quota Warnings & Alert History',
+    clear_alerts: 'Clear Log',
+    dev_title: 'About Developer — BatteryGuard Desktop Hub v1.3'
+  }
+};
+
+function t(k) { return (I18N[lang] && I18N[lang][k]) || I18N.ar[k] || k; }
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function fmtBytes(b) {
+  if (!b || b <= 0) return '0 B';
+  if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
+  if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';
+  if (b >= 1024) return (b / 1024).toFixed(0) + ' KB';
+  return b + ' B';
+}
+function fmtAgo(ts) {
+  if (!ts) return '--';
+  const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diff < 60) return lang === 'en' ? 'Just now' : 'الآن';
+  if (diff < 3600) return Math.floor(diff / 60) + (lang === 'en' ? 'm ago' : ' د');
+  if (diff < 86400) return Math.floor(diff / 3600) + (lang === 'en' ? 'h ago' : ' س');
+  return new Date(ts).toLocaleDateString();
+}
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(window._tt);
+  window._tt = setTimeout(() => el.style.display = 'none', 3000);
+}
+
+function applyI18n() {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  document.getElementById('btnLang').textContent = lang === 'ar' ? 'EN' : 'عربي';
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const k = el.getAttribute('data-i18n');
+    if (I18N[lang][k] !== undefined) el.textContent = I18N[lang][k];
+  });
+}
+
+function toggleLang() {
+  lang = lang === 'ar' ? 'en' : 'ar';
+  bgHub.updateHub({ lang });
+  applyI18n();
+  renderAll();
+}
+
+function setHubTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  bgHub.updateHub({ theme });
+}
+
+function switchView(v, devId = null) {
+  currentView = v;
+  if (devId) selectedDeviceId = devId;
+  document.querySelectorAll('.view').forEach(el => el.classList.remove('active'));
+  document.getElementById('view-' + v).classList.add('active');
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  const nb = document.getElementById('nav-' + v);
+  if (nb) nb.classList.add('active');
+
+  if (v === 'overview') document.getElementById('topTitle').textContent = t('nav_overview');
+  else if (v === 'connect') {
+    document.getElementById('topTitle').textContent = t('nav_connect');
+    refreshUsbDevices();
+    refreshFirewallStatus();
+  } else if (v === 'alerts') document.getElementById('topTitle').textContent = t('nav_alerts');
+  else if (v === 'device' && state && state.devices[selectedDeviceId]) {
+    const d = state.devices[selectedDeviceId];
+    document.getElementById('topTitle').textContent = `${d.alias}${d.owner ? ' — ' + d.owner : ''}`;
+  }
+  renderSidebarDevices();
+  renderAll();
+}
+
+function getDevicesArray() {
+  if (!state || !state.devices) return [];
+  return Object.values(state.devices);
+}
+
+function renderAll() {
+  if (!state) return;
+  const hub = state.hub || {};
+  const ips = state.lan_ips || [];
+  document.getElementById('sbPort').textContent = ':' + (hub.port || 47830);
+  document.getElementById('sbIp').textContent = ips.length ? ips[0].ip : '127.0.0.1';
+  document.getElementById('sbPin').textContent = hub.pin || '------';
+  document.getElementById('bigPin').textContent = hub.pin || '------';
+  const alEl = document.getElementById('hubAutoLink');
+  if (alEl) alEl.checked = !!hub.auto_link;
+
+  const alertBadge = document.getElementById('navAlertCnt');
+  const aCnt = (state.alerts || []).length;
+  alertBadge.style.display = aCnt > 0 ? 'inline-flex' : 'none';
+  alertBadge.textContent = aCnt;
+
+  renderSidebarDevices();
+  renderLanIps();
+  if (currentView === 'overview') renderOverview();
+  else if (currentView === 'device') renderDeviceInspector();
+  else if (currentView === 'alerts') renderAlerts();
+}
+
+function renderSidebarDevices() {
+  const devs = getDevicesArray().sort((a, b) => ((b.network?.month?.wifi_total) || 0) - ((a.network?.month?.wifi_total) || 0));
+  document.getElementById('sbDevCnt').textContent = devs.length;
+  const wrap = document.getElementById('sbDevicesList');
+  if (!devs.length) {
+    wrap.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:12px;padding:18px 8px;">${lang==='en'?'No phones linked yet. Click "Pair New Phone" to start!':'لسه مفيش موبايلات مربوطة — اضغط "ربط موبايل جديد" للبدء!'}</div>`;
+    return;
+  }
+  wrap.innerHTML = devs.map((d, idx) => {
+    const col = DEVICE_COLORS[idx % DEVICE_COLORS.length];
+    const online = d.is_pc || (Date.now() - (d.last_seen || 0)) < 20 * 60 * 1000;
+    const mWifi = d.network?.month?.wifi_total || 0;
+    const lvl = d.battery?.level ?? '--';
+    const ico = d.is_pc ? '💻' : '📱';
+    const vpnTag = d.network?.vpn_active ? `<span class="badge purple" style="font-size:9.5px;padding:1px 6px;">🔒 VPN</span>` : '';
+    const active = (currentView === 'device' && selectedDeviceId === d.device_id) ? 'active' : '';
+    return `<div class="dev-item ${active}" onclick="switchView('device','${esc(d.device_id)}')">
+      <div class="dev-item-top">
+        <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+          <span style="width:8px;height:8px;border-radius:50%;background:${col};flex-shrink:0;"></span>
+          <span class="dev-item-name">${ico} ${esc(d.alias)}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:4px;">${vpnTag}<span class="badge ${online?'green':'muted'}" style="font-size:10px;padding:1px 7px;">${lvl}%</span></div>
+      </div>
+      <div class="dev-item-meta">
+        <span class="dev-item-owner">${esc(d.owner || d.model || '')}</span>
+        <span class="num" style="color:#7DD3FC;">${fmtBytes(mWifi)}</span>
+      </div>
+      <div class="dev-item-meta">
+        <span>${esc(d.brand || '')} ${esc(d.model || '')}</span>
+        <span>${d.is_pc ? (lang==='en'?'Live PC':'مباشر الآن') : fmtAgo(d.last_seen)}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* ===== VIEW 1: OVERVIEW ===== */
+function toggleHhEdit() {
+  const p = document.getElementById('hhEditPanel');
+  p.style.display = p.style.display === 'none' ? 'block' : 'none';
+}
+
+async function saveHousehold(closePanel = false) {
+  const patch = {
+    enabled: document.getElementById('hhEnabled').checked,
+    monthly_wifi_gb: parseInt(document.getElementById('hhMonthGb').value || '250', 10),
+    daily_wifi_enabled: document.getElementById('hhDailyEn').checked,
+    daily_wifi_gb: parseInt(document.getElementById('hhDailyGb').value || '15', 10),
+    warn_pct: parseInt(document.getElementById('hhWarnPct').value || '80', 10),
+    billing_day: parseInt(document.getElementById('hhBillDay').value || '1', 10)
+  };
+  await bgHub.updateHousehold(patch);
+  if (closePanel) document.getElementById('hhEditPanel').style.display = 'none';
+  toast(lang === 'en' ? 'Household quota saved ✓' : 'تم حفظ إعدادات باقة البيت ✓');
+}
+
+function setLbSort(s, btn) {
+  lbSort = s;
+  document.querySelectorAll('#lbSortChips .chip').forEach(c => c.classList.remove('active'));
+  btn.classList.add('active');
+  renderOverview();
+}
+
+function renderOverview() {
+  const devs = getDevicesArray();
+  const hh = state.household || {};
+  document.getElementById('hhEnabled').checked = !!hh.enabled;
+  document.getElementById('hhMonthGb').value = hh.monthly_wifi_gb || 250;
+  document.getElementById('hhDailyEn').checked = !!hh.daily_wifi_enabled;
+  document.getElementById('hhDailyGb').value = hh.daily_wifi_gb || 15;
+  document.getElementById('hhWarnPct').value = hh.warn_pct || 80;
+  document.getElementById('hhBillDay').value = hh.billing_day || 1;
+
+  let allWifiM = 0, allWifiT = 0, allMobM = 0, allMobT = 0;
+  let allVpnM = 0, allDirM = 0, allVpnT = 0, allDirT = 0, activeVpnCount = 0;
+  devs.forEach(d => {
+    allWifiM += d.network?.month?.wifi_total || 0;
+    allWifiT += d.network?.today?.wifi_total || 0;
+    allMobM += d.network?.month?.mob_total || 0;
+    allMobT += d.network?.today?.mob_total || 0;
+    allVpnM += d.network?.month?.vpn_total || 0;
+    allDirM += d.network?.month?.direct_total || 0;
+    allVpnT += d.network?.today?.vpn_total || 0;
+    allDirT += d.network?.today?.direct_total || 0;
+    if (d.network?.vpn_active) activeVpnCount++;
+  });
+
+  // Combined VPN/Config vs Direct overview card
+  const vAllTot = Math.max(1, allVpnM + allDirM);
+  const vPctM = Math.round((allVpnM * 100) / vAllTot);
+  const dPctM = 100 - vPctM;
+  document.getElementById('allVpnBadge').textContent = activeVpnCount > 0
+    ? (lang==='en' ? `🔒 ${activeVpnCount} device(s) on VPN now` : `🔒 ${activeVpnCount} جهاز مشغّل كونفيج الآن`)
+    : (lang==='en' ? '🌐 All Direct right now' : '🌐 كل الأجهزة بدون كونفيج الآن');
+  document.getElementById('allVpnBody').innerHTML = `
+    <div class="grid4" style="margin-bottom:10px;">
+      <div class="kpi" style="background:var(--card2);border-color:rgba(167,139,250,0.3);">
+        <div class="kpi-lbl" style="color:#C4B5FD;">🔒 ${lang==='en'?'Config / VPN (Month)':'استهلاك الكونفيج (الشهر)'}</div>
+        <div class="kpi-val" style="font-size:19px;color:#A78BFA;">${fmtBytes(allVpnM)}</div>
+        <div class="kpi-sub">${vPctM}% ${lang==='en'?'of total':'من الإجمالي'}</div>
+      </div>
+      <div class="kpi" style="background:var(--card2);border-color:rgba(56,189,248,0.28);">
+        <div class="kpi-lbl" style="color:#7DD3FC;">🌐 ${lang==='en'?'Direct / No VPN (Month)':'النت العادي بدون كونفيج (الشهر)'}</div>
+        <div class="kpi-val" style="font-size:19px;color:#38BDF8;">${fmtBytes(allDirM)}</div>
+        <div class="kpi-sub">${dPctM}% ${lang==='en'?'of total':'من الإجمالي'}</div>
+      </div>
+      <div class="kpi" style="background:var(--card2);">
+        <div class="kpi-lbl" style="color:#C4B5FD;">🔒 ${lang==='en'?'Config / VPN (Today)':'الكونفيج اليوم'}</div>
+        <div class="kpi-val" style="font-size:19px;color:#C4B5FD;">${fmtBytes(allVpnT)}</div>
+        <div class="kpi-sub">${lang==='en'?'All devices today':'مجموع كل الأجهزة اليوم'}</div>
+      </div>
+      <div class="kpi" style="background:var(--card2);">
+        <div class="kpi-lbl" style="color:#7DD3FC;">🌐 ${lang==='en'?'Direct (Today)':'العادي اليوم'}</div>
+        <div class="kpi-val" style="font-size:19px;color:#7DD3FC;">${fmtBytes(allDirT)}</div>
+        <div class="kpi-sub">${lang==='en'?'Without VPN today':'بدون كونفيج اليوم'}</div>
+      </div>
+    </div>
+    <div class="stack-bar" style="height:10px;">
+      <div class="stack-seg" style="width:${vPctM}%;background:#A78BFA;" title="VPN / Config: ${fmtBytes(allVpnM)}"></div>
+      <div class="stack-seg" style="width:${dPctM}%;background:#38BDF8;" title="Direct: ${fmtBytes(allDirM)}"></div>
+    </div>`;
+
+  // Household Quota Card Body
+  const hhBody = document.getElementById('hhBody');
+  const hhBadge = document.getElementById('hhSummaryBadge');
+  if (!hh.enabled) {
+    hhBadge.textContent = lang === 'en' ? 'Disabled (Per-Device Only)' : 'مقفول (حدود فردية فقط)';
+    hhBadge.className = 'badge muted';
+    hhBody.innerHTML = `<div style="font-size:12.5px;color:var(--muted);">${lang==='en'?'Shared household quota tracking is paused. Toggle the switch above anytime to track total family consumption.':'مراقبة الباقة الإجمالية للبيت مقفولة حالياً — شغّل الزر بالأعلى في أي وقت لو حابب تحسب إجمالي استهلاك كل الموبايلات من باقة واحدة.'}</div>`;
+  } else {
+    const capBytes = Math.max(1, (hh.monthly_wifi_gb || 250) * 1073741824);
+    const usedPct = Math.min(100, (allWifiM * 100) / capBytes);
+    const remBytes = Math.max(0, capBytes - allWifiM);
+    hhBadge.textContent = `${(allWifiM / 1073741824).toFixed(2)} / ${hh.monthly_wifi_gb} GB (${usedPct.toFixed(1)}%)`;
+    hhBadge.className = 'badge ' + (usedPct >= 100 ? 'red' : (usedPct >= (hh.warn_pct || 80) ? 'amber' : 'blue'));
+
+    const sortedByWifi = [...devs].sort((a, b) => (b.network?.month?.wifi_total || 0) - (a.network?.month?.wifi_total || 0));
+    const segs = sortedByWifi.map((d, i) => {
+      const w = d.network?.month?.wifi_total || 0;
+      const pctOfCap = Math.min(100, (w * 100) / capBytes);
+      const col = DEVICE_COLORS[i % DEVICE_COLORS.length];
+      return `<div class="stack-seg" style="width:${pctOfCap.toFixed(2)}%;background:${col};" title="${esc(d.alias)}: ${fmtBytes(w)}"></div>`;
+    }).join('');
+
+    const legend = sortedByWifi.map((d, i) => {
+      const w = d.network?.month?.wifi_total || 0;
+      const shareOfUsed = allWifiM > 0 ? Math.round((w * 100) / allWifiM) : 0;
+      const col = DEVICE_COLORS[i % DEVICE_COLORS.length];
+      return `<span class="badge muted" style="cursor:pointer;" onclick="switchView('device','${esc(d.device_id)}')">
+        <span style="width:8px;height:8px;border-radius:50%;background:${col};"></span>
+        ${esc(d.alias)}${d.owner ? ` (${esc(d.owner)})` : ''}: <strong class="num" style="color:var(--text);">${fmtBytes(w)}</strong> (${shareOfUsed}%)
+      </span>`;
+    }).join('');
+
+    let dailyRow = '';
+    if (hh.daily_wifi_enabled) {
+      const dCap = (hh.daily_wifi_gb || 15) * 1073741824;
+      const dPct = Math.min(100, (allWifiT * 100) / dCap);
+      const dCol = dPct >= 100 ? '#EF4444' : (dPct >= (hh.warn_pct || 80) ? '#F59E0B' : '#10B981');
+      dailyRow = `<div style="margin-top:12px;">
+        <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px;">
+          <span>${lang==='en'?'Household Daily Wi-Fi Cap':'الحد اليومي للبيت (Wi-Fi اليوم)'}</span>
+          <span class="num" style="color:${dCol};">${fmtBytes(allWifiT)} / ${hh.daily_wifi_gb} GB (${dPct.toFixed(0)}%)</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:${dPct.toFixed(1)}%;background:${dCol};"></div></div>
+      </div>`;
+    }
+
+    hhBody.innerHTML = `
+      <div class="stack-bar">${segs}</div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:7px;">
+        <span>${lang==='en'?'Remaining: ':'المتبقي من الباقة: '}<strong class="num" style="color:var(--accent-txt);">${fmtBytes(remBytes)}</strong></span>
+        <span>${lang==='en'?'Warning at ':'تحذير عند '}${hh.warn_pct||80}% • ${lang==='en'?'Renewal day ':'التجديد يوم '}${hh.billing_day||1}</span>
+      </div>
+      ${legend ? `<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px;">${legend}</div>` : ''}
+      ${dailyRow}`;
+  }
+
+  // Top 4 KPIs
+  document.getElementById('kAllWifiM').textContent = fmtBytes(allWifiM);
+  document.getElementById('kAllWifiSub').textContent = `${devs.length} ${lang==='en'?'linked phones':'موبايلات مرتبطة'}`;
+  document.getElementById('kAllWifiT').textContent = fmtBytes(allWifiT);
+  document.getElementById('kAllDailyCap').textContent = hh.daily_wifi_enabled
+    ? `${lang==='en'?'Daily cap: ':'الحد اليومي: '}${hh.daily_wifi_gb} GB`
+    : (lang==='en'?'Across all linked phones':'مجموع كل الموبايلات اليوم');
+  document.getElementById('kAllMobM').textContent = fmtBytes(allMobM);
+  document.getElementById('kAllMobT').textContent = `${lang==='en'?'Today: ':'اليوم: '}${fmtBytes(allMobT)}`;
+
+  const topByMonth = [...devs].sort((a, b) => ((b.network?.month?.grand_total) || 0) - ((a.network?.month?.grand_total) || 0));
+  if (topByMonth.length) {
+    const top = topByMonth[0];
+    document.getElementById('kTopUser').textContent = top.owner ? `${top.owner} (${top.alias})` : top.alias;
+    document.getElementById('kTopUserSub').textContent = `${fmtBytes(top.network?.month?.grand_total || 0)} • ${top.model || ''}`;
+  } else {
+    document.getElementById('kTopUser').textContent = '--';
+    document.getElementById('kTopUserSub').textContent = lang==='en'?'Link phones to see leader':'اربط الموبايلات لعرض الترتيب';
+  }
+
+  // Leaderboard
+  const metricOf = d => {
+    if (lbSort === 'today_wifi') return d.network?.today?.wifi_total || 0;
+    if (lbSort === 'month_mob') return d.network?.month?.mob_total || 0;
+    if (lbSort === 'month_all') return d.network?.month?.grand_total || 0;
+    return d.network?.month?.wifi_total || 0;
+  };
+  const ranked = [...devs].sort((a, b) => metricOf(b) - metricOf(a));
+  const totalMetric = Math.max(1, ranked.reduce((s, d) => s + metricOf(d), 0));
+  const lbEl = document.getElementById('leaderboardList');
+  if (!ranked.length) {
+    lbEl.innerHTML = `<div class="empty-state">
+      <div style="font-size:34px;margin-bottom:8px;">📱</div>
+      <div style="font-weight:800;font-size:15px;color:var(--text);margin-bottom:6px;">${lang==='en'?'No phones connected yet':'لا توجد موبايلات مرتبطة بعد'}</div>
+      <div style="margin-bottom:14px;">${lang==='en'?'Pair your family phones via home Wi-Fi or USB cable to compare usage.':'اربط موبايلات البيت بالواي فاي أو بكابل USB عشان تشوف مين أكتر واحد بيسحب نت وتتحكم في الحدود.'}</div>
+      <button class="btn primary" onclick="switchView('connect')">${t('btn_add_phone')}</button>
+    </div>`;
+  } else {
+    lbEl.innerHTML = ranked.map((d, i) => {
+      const val = metricOf(d);
+      const share = Math.round((val * 100) / totalMetric);
+      const col = DEVICE_COLORS[i % DEVICE_COLORS.length];
+      const b = d.battery || {};
+      const rCls = i === 0 ? 'r1' : (i === 1 ? 'r2' : (i === 2 ? 'r3' : ''));
+      return `<div class="lb-row" onclick="switchView('device','${esc(d.device_id)}')">
+        <div class="lb-rank ${rCls}">#${i + 1}</div>
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:14px;">${d.is_pc ? '💻' : '📱'} ${esc(d.alias)}</strong>
+            ${d.owner ? `<span class="badge green">${esc(d.owner)}</span>` : ''}
+            ${d.network?.vpn_active ? `<span class="badge purple">🔒 VPN</span>` : ''}
+            <span class="badge muted">${esc(d.brand || '')} ${esc(d.model || '')}</span>
+          </div>
+          <div class="bar-track" style="margin-top:7px;"><div class="bar-fill" style="width:${share}%;background:${col};"></div></div>
+          <div style="display:flex;gap:12px;font-size:11.5px;color:var(--muted);margin-top:5px;flex-wrap:wrap;">
+            <span>🔒 VPN: <strong class="num" style="color:#C4B5FD;">${fmtBytes(d.network?.month?.vpn_total || 0)}</strong></span>
+            <span>🌐 ${lang==='en'?'Direct':'عادي'}: <strong class="num" style="color:#7DD3FC;">${fmtBytes(d.network?.month?.direct_total || 0)}</strong></span>
+            <span>🔋 ${b.level ?? '--'}%</span>
+            <span>${d.is_pc ? (lang==='en'?'Live PC':'اللاب مباشرة') : fmtAgo(d.last_seen)}</span>
+          </div>
+        </div>
+        <div style="text-align:end;flex-shrink:0;">
+          <div class="num" style="font-size:16px;font-weight:900;color:${col};">${fmtBytes(val)}</div>
+          <div style="font-size:11px;color:var(--muted);">${share}% ${lang==='en'?'share':'من الإجمالي'}</div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  // 7-Day Combined Chart
+  renderCombined7dChart(devs);
+}
+
+function renderCombined7dChart(devs) {
+  const wrap = document.getElementById('all7dChart');
+  const dayMap = {};
+  devs.forEach(d => {
+    const arr = d.network?.daily_7d || [];
+    arr.forEach(it => {
+      if (!dayMap[it.date]) dayMap[it.date] = { date: it.date, wifi: 0, mobile: 0 };
+      dayMap[it.date].wifi += it.wifi || 0;
+      dayMap[it.date].mobile += it.mobile || 0;
+    });
+  });
+  const days = Object.values(dayMap).sort((a, b) => a.date.localeCompare(b.date)).slice(-7);
+  if (!days.length) {
+    wrap.innerHTML = `<div class="empty-state">${lang==='en'?'7-day usage chart will appear once phones sync.':'الرسم البياني لآخر 7 أيام هيظهر أول ما أول موبايل يعمل مزامنة.'}</div>`;
+    return;
+  }
+  const maxV = Math.max(1, ...days.map(d => d.wifi + d.mobile));
+  wrap.innerHTML = `<div style="display:flex;align-items:flex-end;gap:12px;height:185px;padding:12px 6px 4px;direction:ltr;">` +
+    days.map(d => {
+      const hW = Math.round((d.wifi / maxV) * 135);
+      const hM = Math.round((d.mobile / maxV) * 135);
+      return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;" title="${d.date} • Wi-Fi: ${fmtBytes(d.wifi)} • Mobile: ${fmtBytes(d.mobile)}">
+        <div style="font-size:10.5px;color:#7DD3FC;font-weight:700;">${fmtBytes(d.wifi + d.mobile)}</div>
+        <div style="width:100%;max-width:44px;height:138px;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(148,163,184,0.08);border-radius:8px;overflow:hidden;">
+          <div style="height:${hM}px;background:#F59E0B;"></div>
+          <div style="height:${hW}px;background:#38BDF8;"></div>
+        </div>
+        <div style="font-size:11px;color:var(--muted);">${d.date.slice(5)}</div>
+      </div>`;
+    }).join('') + `</div>
+    <div style="display:flex;justify-content:center;gap:16px;font-size:11.5px;color:var(--muted);margin-top:8px;">
+      <span><strong style="color:#38BDF8;">■</strong> Wi-Fi</span>
+      <span><strong style="color:#F59E0B;">■</strong> ${lang==='en'?'Mobile Data':'بيانات الهاتف'}</span>
+    </div>`;
+}
+
+/* ===== VIEW 2: FULL DEVICE INSPECTOR ===== */
+function renderDeviceInspector() {
+  const root = document.getElementById('deviceDetailRoot');
+  const d = state && state.devices[selectedDeviceId];
+  if (!d) {
+    switchView('overview');
+    return;
+  }
+  const p = d.policy || {};
+  const b = d.battery || {};
+  const net = d.network || {};
+  const td = net.today || {};
+  const mo = net.month || {};
+
+  // Quota Progress helper
+  const qBar = (lbl, enabled, used, limBytes, limTxt, col) => {
+    if (!enabled) return `<div style="font-size:12px;color:var(--muted);margin-bottom:6px;">${lbl}: <em>${lang==='en'?'Disabled':'مقفول'}</em></div>`;
+    const pct = Math.min(100, Math.round((used * 100) / Math.max(1, limBytes)));
+    const c = pct >= 100 ? '#EF4444' : (pct >= (p.quota_warn_pct || 80) ? '#F59E0B' : col);
+    return `<div style="margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+        <span>${lbl}</span>
+        <span class="num" style="color:${c};">${fmtBytes(used)} / ${limTxt} (${pct}%)</span>
+      </div>
+      <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${c};"></div></div>
+    </div>`;
+  };
+
+  // Apps list
+  const rawApps = devAppPeriod === 'today' ? (net.apps_today || []) : (net.apps_month || []);
+  const q = devAppSearch.trim().toLowerCase();
+  let apps = rawApps.filter(a => !q || (a.name || '').toLowerCase().includes(q) || (a.pkg || '').toLowerCase().includes(q));
+  apps = [...apps].sort((a, x) => (x[devAppSort] || 0) - (a[devAppSort] || 0));
+
+  const appsRowsHtml = !apps.length
+    ? `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px;">${lang==='en'?'No app network data synced for this period.':'لا توجد بيانات تطبيقات لهذه الفترة.'}</td></tr>`
+    : apps.map(a => `<tr>
+        <td><strong>${esc(a.name)}</strong><div style="font-size:10.5px;color:var(--muted);direction:ltr;">${esc(a.pkg)}</div></td>
+        <td class="num" style="color:#38BDF8;">${fmtBytes(a.wifi)}</td>
+        <td class="num" style="color:#F59E0B;">${fmtBytes(a.mobile)}</td>
+        <td class="num" style="color:#C4B5FD;">${fmtBytes(a.bg)}</td>
+        <td class="num" style="color:var(--muted);">↓${fmtBytes(a.rx)} / ↑${fmtBytes(a.tx)}</td>
+        <td class="num" style="color:var(--accent-txt);font-size:13px;">${fmtBytes(a.total)}</td>
+      </tr>`).join('');
+
+  // 7-day device chart
+  const d7 = net.daily_7d || [];
+  const max7 = Math.max(1, ...d7.map(x => (x.wifi || 0) + (x.mobile || 0)));
+  const chart7Html = d7.length
+    ? `<div style="display:flex;align-items:flex-end;gap:10px;height:145px;padding-top:10px;direction:ltr;">` +
+      d7.map(x => {
+        const hW = Math.round(((x.wifi || 0) / max7) * 100);
+        const hM = Math.round(((x.mobile || 0) / max7) * 100);
+        return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;">
+          <div style="font-size:10px;color:#7DD3FC;">${fmtBytes((x.wifi||0)+(x.mobile||0))}</div>
+          <div style="width:100%;max-width:38px;height:104px;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(148,163,184,0.08);border-radius:7px;overflow:hidden;">
+            <div style="height:${hM}px;background:#F59E0B;"></div>
+            <div style="height:${hW}px;background:#38BDF8;"></div>
+          </div>
+          <div style="font-size:10.5px;color:var(--muted);">${esc(x.date.slice(5))}</div>
+        </div>`;
+      }).join('') + `</div>`
+    : `<div class="empty-state" style="padding:16px;">--</div>`;
+
+  root.innerHTML = `
+    <!-- DEVICE IDENTITY & RENAME HEADER -->
+    <div class="card" style="border-color:rgba(16,185,129,0.35);">
+      <div class="card-hdr" style="margin-bottom:10px;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span style="font-size:18px;font-weight:900;">${d.is_pc ? '💻' : '📱'} ${esc(d.alias)}</span>
+          ${d.owner ? `<span class="badge green">👤 ${esc(d.owner)}</span>` : ''}
+          ${net.vpn_active ? `<span class="badge purple">🔒 ${esc(net.vpn_adapter || 'VPN / Config ON')}</span>` : `<span class="badge muted">🌐 ${lang==='en'?'Direct (VPN Off)':'بدون كونفيج'}</span>`}
+          <span class="badge blue">${esc(d.brand || '')} ${esc(d.model || '')}</span>
+          <span class="badge muted">${esc(d.last_transport || 'WIFI')} • ${d.is_pc ? (lang==='en'?'Live':'مباشر') : fmtAgo(d.last_seen)}</span>
+        </div>
+        ${d.is_pc ? '' : `<button class="btn sm danger" onclick="deleteDevice('${esc(d.device_id)}')">${lang==='en'?'Remove Phone':'حذف الموبايل'}</button>`}
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;">
+        <div>
+          <div class="kpi-lbl">${lang==='en'?'Custom Device Name':'تسمية الجهاز'}</div>
+          <input type="text" id="dEditAlias" value="${esc(d.alias)}">
+        </div>
+        <div>
+          <div class="kpi-lbl">${lang==='en'?'Person / Owner Name':'اسم صاحب الجهاز'}</div>
+          <input type="text" id="dEditOwner" value="${esc(d.owner || '')}" placeholder="${lang==='en'?'e.g. Saad':'مثلاً: سعد / ماما / أحمد'}">
+        </div>
+        <button class="btn primary" onclick="saveDeviceIdentity('${esc(d.device_id)}')">${lang==='en'?'Save Name ✓':'حفظ الاسم ✓'}</button>
+      </div>
+    </div>
+
+    <!-- VPN / CONFIG VS DIRECT SPLIT CARD FOR THIS DEVICE -->
+    <div class="card" style="border-color:rgba(167,139,250,0.32);">
+      <div class="card-hdr">
+        <span class="card-title">🔒 ${lang==='en'?'VPN / Config (Karing / V2Ray) vs 🌐 Direct Consumption':'استهلاك الكونفيج (Karing / V2Ray) vs النت العادي لهذا الجهاز'}</span>
+        <span class="badge ${net.vpn_active?'purple':'muted'}">${net.vpn_active ? (lang==='en'?'🔒 Config Active Now':'🔒 الكونفيج شغال الآن') : (lang==='en'?'🌐 VPN Off':'🌐 الكونفيج مقفول')}</span>
+      </div>
+      <div class="grid4" style="margin-bottom:10px;">
+        <div class="kpi" style="background:var(--card2);border-color:rgba(167,139,250,0.3);">
+          <div class="kpi-lbl" style="color:#C4B5FD;">🔒 ${lang==='en'?'Config / VPN (Month)':'الكونفيج (الشهر)'}</div>
+          <div class="kpi-val" style="font-size:18px;color:#A78BFA;">${fmtBytes(mo.vpn_total)}</div>
+          <div class="kpi-sub">${Math.round(((mo.vpn_total||0)*100)/Math.max(1,(mo.vpn_total||0)+(mo.direct_total||0)))}%</div>
+        </div>
+        <div class="kpi" style="background:var(--card2);border-color:rgba(56,189,248,0.28);">
+          <div class="kpi-lbl" style="color:#7DD3FC;">🌐 ${lang==='en'?'Direct (Month)':'النت العادي (الشهر)'}</div>
+          <div class="kpi-val" style="font-size:18px;color:#38BDF8;">${fmtBytes(mo.direct_total)}</div>
+          <div class="kpi-sub">${Math.round(((mo.direct_total||0)*100)/Math.max(1,(mo.vpn_total||0)+(mo.direct_total||0)))}%</div>
+        </div>
+        <div class="kpi" style="background:var(--card2);">
+          <div class="kpi-lbl" style="color:#C4B5FD;">🔒 ${lang==='en'?'Config / VPN (Today)':'الكونفيج (اليوم)'}</div>
+          <div class="kpi-val" style="font-size:18px;color:#C4B5FD;">${fmtBytes(td.vpn_total)}</div>
+        </div>
+        <div class="kpi" style="background:var(--card2);">
+          <div class="kpi-lbl" style="color:#7DD3FC;">🌐 ${lang==='en'?'Direct (Today)':'العادي (اليوم)'}</div>
+          <div class="kpi-val" style="font-size:18px;color:#7DD3FC;">${fmtBytes(td.direct_total)}</div>
+        </div>
+      </div>
+      <div class="stack-bar" style="height:10px;">
+        <div class="stack-seg" style="width:${Math.round(((mo.vpn_total||0)*100)/Math.max(1,(mo.vpn_total||0)+(mo.direct_total||0)))}%;background:#A78BFA;"></div>
+        <div class="stack-seg" style="width:${Math.round(((mo.direct_total||0)*100)/Math.max(1,(mo.vpn_total||0)+(mo.direct_total||0)))}%;background:#38BDF8;"></div>
+      </div>
+    </div>
+
+    <!-- NETWORK & BATTERY KPIS -->
+    <div class="grid4">
+      <div class="kpi" style="border-color:rgba(56,189,248,0.3);">
+        <div class="kpi-lbl">${lang==='en'?'Wi-Fi This Month':'واي فاي هذا الشهر'}</div>
+        <div class="kpi-val" style="color:#38BDF8;">${fmtBytes(mo.wifi_total)}</div>
+        <div class="kpi-sub num">↓ ${fmtBytes(mo.wifi_rx)} • ↑ ${fmtBytes(mo.wifi_tx)}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-lbl">${lang==='en'?'Wi-Fi Today':'واي فاي اليوم'}</div>
+        <div class="kpi-val" style="color:#7DD3FC;">${fmtBytes(td.wifi_total)}</div>
+        <div class="kpi-sub num">↓ ${fmtBytes(td.wifi_rx)} • ↑ ${fmtBytes(td.wifi_tx)}</div>
+      </div>
+      <div class="kpi" style="border-color:rgba(245,158,11,0.3);">
+        <div class="kpi-lbl">${lang==='en'?'Mobile Data (Month / Today)':'بيانات الهاتف (الشهر)'}</div>
+        <div class="kpi-val" style="color:#F59E0B;">${fmtBytes(mo.mob_total)}</div>
+        <div class="kpi-sub">${lang==='en'?'Today: ':'اليوم: '}<strong class="num">${fmtBytes(td.mob_total)}</strong></div>
+      </div>
+      <div class="kpi" style="border-color:rgba(16,185,129,0.3);">
+        <div class="kpi-lbl">${lang==='en'?'Live Battery & Health':'البطارية والصحة'}</div>
+        <div class="kpi-val" style="color:var(--accent-txt);">${b.level ?? '--'}% ${b.charging ? '⚡' : ''}</div>
+        <div class="kpi-sub">${b.temp_c ?? '--'}°C • ${b.watts ?? '--'}W • ${lang==='en'?'Health':'الصحة'}: ${b.health_pct ? b.health_pct+'%' : '--'}</div>
+      </div>
+    </div>
+
+    <!-- QUOTA CONTROL PANEL + 7D CHART -->
+    <div class="grid2">
+      <div class="card">
+        <div class="card-hdr">
+          <span class="card-title">⚙ ${lang==='en'?'Remote Quota & Warning Control':'التحكم في حدود النت والتحذيرات لهذا الموبايل'}</span>
+          <span class="badge purple">${lang==='en'?'Synced to Phone':'يتطبق تلقائياً على الموبايل'}</span>
+        </div>
+
+        ${qBar(lang==='en'?'Daily Wi-Fi':'واي فاي اليوم', p.daily_wifi_enabled, td.wifi_total || 0, (p.daily_wifi_mb||5120)*1048576, (p.daily_wifi_mb||5120)+' MB', '#38BDF8')}
+        ${qBar(lang==='en'?'Monthly Wi-Fi':'واي فاي الشهر', p.monthly_wifi_enabled!==false, mo.wifi_total || 0, (p.monthly_wifi_gb||250)*1073741824, (p.monthly_wifi_gb||250)+' GB', '#38BDF8')}
+        ${qBar(lang==='en'?'Daily Mobile':'داتا اليوم', p.daily_mob_enabled!==false, td.mob_total || 0, (p.daily_mob_mb||1024)*1048576, (p.daily_mob_mb||1024)+' MB', '#10B981')}
+        ${qBar(lang==='en'?'Monthly Mobile':'داتا الشهر', p.monthly_mob_enabled, mo.mob_total || 0, (p.monthly_mob_gb||20)*1073741824, (p.monthly_mob_gb||20)+' GB', '#F59E0B')}
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:12px 0;">
+
+        <div class="pol-row">
+          <div style="display:flex;align-items:center;gap:9px;">
+            <label class="switch"><input type="checkbox" id="pDWifiEn" ${p.daily_wifi_enabled?'checked':''}><span class="slider"></span></label>
+            <strong>${lang==='en'?'Daily Wi-Fi Cap (MB)':'حد Wi-Fi اليومي (MB)'}</strong>
+          </div>
+          <input type="number" id="pDWifiMb" value="${p.daily_wifi_mb||5120}" style="width:110px;text-align:center;">
+        </div>
+        <div class="pol-row">
+          <div style="display:flex;align-items:center;gap:9px;">
+            <label class="switch"><input type="checkbox" id="pMWifiEn" ${p.monthly_wifi_enabled!==false?'checked':''}><span class="slider"></span></label>
+            <strong>${lang==='en'?'Monthly Wi-Fi Cap (GB)':'حد Wi-Fi الشهري (GB)'}</strong>
+          </div>
+          <input type="number" id="pMWifiGb" value="${p.monthly_wifi_gb||250}" style="width:110px;text-align:center;">
+        </div>
+        <div class="pol-row">
+          <div style="display:flex;align-items:center;gap:9px;">
+            <label class="switch"><input type="checkbox" id="pDMobEn" ${p.daily_mob_enabled!==false?'checked':''}><span class="slider"></span></label>
+            <strong>${lang==='en'?'Daily Mobile Cap (MB)':'حد الداتا اليومي (MB)'}</strong>
+          </div>
+          <input type="number" id="pDMobMb" value="${p.daily_mob_mb||1024}" style="width:110px;text-align:center;">
+        </div>
+        <div class="pol-row">
+          <div style="display:flex;align-items:center;gap:9px;">
+            <label class="switch"><input type="checkbox" id="pMMobEn" ${p.monthly_mob_enabled?'checked':''}><span class="slider"></span></label>
+            <strong>${lang==='en'?'Monthly Mobile Cap (GB)':'حد الداتا الشهري (GB)'}</strong>
+          </div>
+          <input type="number" id="pMMobGb" value="${p.monthly_mob_gb||20}" style="width:110px;text-align:center;">
+        </div>
+        <div class="grid3" style="margin-top:10px;margin-bottom:10px;">
+          <div>
+            <div class="kpi-lbl">${lang==='en'?'Warn %':'تحذير عند %'}</div>
+            <input type="number" id="pWarnPct" value="${p.quota_warn_pct||80}" min="50" max="99">
+          </div>
+          <div>
+            <div class="kpi-lbl">${lang==='en'?'Billing Day':'يوم التجديد'}</div>
+            <input type="number" id="pBillDay" value="${p.billing_day||1}" min="1" max="28">
+          </div>
+          <div>
+            <div class="kpi-lbl">${lang==='en'?'Phone Alerts':'إشعارات الموبايل'}</div>
+            <label class="switch" style="margin-top:5px;"><input type="checkbox" id="pAlertsEn" ${p.alert_data_quota!==false?'checked':''}><span class="slider"></span></label>
+          </div>
+        </div>
+        <button class="btn primary" style="width:100%;" onclick="saveDevicePolicy('${esc(d.device_id)}')">${lang==='en'?'Save & Push Limits to Phone ✓':'حفظ وإرسال الحدود للموبايل ✓'}</button>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-hdr"><span class="card-title">📅 ${lang==='en'?'7-Day Daily Consumption':'استهلاك الموبايل خلال آخر 7 أيام'}</span></div>
+          ${chart7Html}
+        </div>
+
+        <div class="card" style="margin-bottom:0;border-color:rgba(245,158,11,0.35);">
+          <div class="card-hdr"><span class="card-title">📣 ${lang==='en'?'Send Instant Warning to Phone':'إرسال تحذير مخصص لشاشة الموبايل'}</span></div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:9px;">
+            ${lang==='en'?'Delivers a high-priority notification to this phone on next Wi-Fi sync or immediately via USB Sync.':'بيوصل إشعار فوري على شاشة الموبايل ده في المزامنة الجاية (أو فورًا لو متوصل USB).'}
+          </div>
+          <input type="text" id="remoteAlertMsg" placeholder="${lang==='en'?'e.g. You already used 80% of Wi-Fi quota!':'مثلاً: استهلاكك للنت النهاردة عالي جداً — خفف التحميل شوية!'}" style="margin-bottom:8px;">
+          <button class="btn blue" style="width:100%;" onclick="sendRemoteAlert('${esc(d.device_id)}')">${lang==='en'?'Queue Notification to Phone':'إرسال التحذير للموبايل'}</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- COMPLETE PER-APP CONSUMPTION TABLE -->
+    <div class="card">
+      <div class="card-hdr">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span class="card-title">📲 ${lang==='en'?'Full Per-App Network Consumption':'تفاصيل استهلاك كل التطبيقات على هذا الموبايل'}</span>
+          <div class="chip-row">
+            <button class="chip ${devAppPeriod==='month'?'active':''}" onclick="devAppPeriod='month';renderDeviceInspector()">${lang==='en'?'This Month':'هذا الشهر'}</button>
+            <button class="chip ${devAppPeriod==='today'?'active':''}" onclick="devAppPeriod='today';renderDeviceInspector()">${lang==='en'?'Today':'اليوم'}</button>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <input type="text" value="${esc(devAppSearch)}" placeholder="${lang==='en'?'Search app...':'ابحث عن تطبيق...'}" style="width:180px;" oninput="devAppSearch=this.value;renderDeviceInspector()">
+          <select style="width:140px;" onchange="devAppSort=this.value;renderDeviceInspector()">
+            <option value="total" ${devAppSort==='total'?'selected':''}>${lang==='en'?'Sort: Total':'ترتيب: الإجمالي'}</option>
+            <option value="wifi" ${devAppSort==='wifi'?'selected':''}>Wi-Fi</option>
+            <option value="mobile" ${devAppSort==='mobile'?'selected':''}>${lang==='en'?'Mobile':'داتا'}</option>
+            <option value="bg" ${devAppSort==='bg'?'selected':''}>${lang==='en'?'Background':'الخلفية'}</option>
+            <option value="tx" ${devAppSort==='tx'?'selected':''}>${lang==='en'?'Upload ↑':'الرفع ↑'}</option>
+          </select>
+        </div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="app-table">
+          <thead>
+            <tr>
+              <th>${lang==='en'?'App':'التطبيق'}</th>
+              <th>Wi-Fi</th>
+              <th>${lang==='en'?'Mobile':'داتا'}</th>
+              <th>${lang==='en'?'Background':'خلفي'}</th>
+              <th>${lang==='en'?'Down / Up':'تحميل / رفع'}</th>
+              <th>${lang==='en'?'Total':'الإجمالي'}</th>
+            </tr>
+          </thead>
+          <tbody>${appsRowsHtml}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+async function saveDeviceIdentity(deviceId) {
+  const alias = (document.getElementById('dEditAlias').value || '').trim();
+  const owner = (document.getElementById('dEditOwner').value || '').trim();
+  await bgHub.updateDevicePolicy(deviceId, { alias, owner });
+  toast(lang === 'en' ? 'Phone name & owner updated ✓' : 'تم حفظ اسم الموبايل والمالك ✓');
+}
+
+async function saveDevicePolicy(deviceId) {
+  const patch = {
+    alias: (document.getElementById('dEditAlias').value || '').trim(),
+    owner: (document.getElementById('dEditOwner').value || '').trim(),
+    daily_wifi_enabled: document.getElementById('pDWifiEn').checked,
+    daily_wifi_mb: parseInt(document.getElementById('pDWifiMb').value || '5120', 10),
+    monthly_wifi_enabled: document.getElementById('pMWifiEn').checked,
+    monthly_wifi_gb: parseInt(document.getElementById('pMWifiGb').value || '250', 10),
+    daily_mob_enabled: document.getElementById('pDMobEn').checked,
+    daily_mob_mb: parseInt(document.getElementById('pDMobMb').value || '1024', 10),
+    monthly_mob_enabled: document.getElementById('pMMobEn').checked,
+    monthly_mob_gb: parseInt(document.getElementById('pMMobGb').value || '20', 10),
+    quota_warn_pct: parseInt(document.getElementById('pWarnPct').value || '80', 10),
+    billing_day: parseInt(document.getElementById('pBillDay').value || '1', 10),
+    alert_data_quota: document.getElementById('pAlertsEn').checked
+  };
+  await bgHub.updateDevicePolicy(deviceId, patch);
+  toast(lang === 'en' ? 'Limits saved! Will apply on phone next sync ✓' : 'تم حفظ الحدود وهتتطبق على الموبايل في المزامنة الجاية ✓');
+}
+
+async function sendRemoteAlert(deviceId) {
+  const msg = (document.getElementById('remoteAlertMsg').value || '').trim();
+  if (!msg) return;
+  await bgHub.sendRemoteAlert(deviceId, lang === 'en' ? 'BatteryGuard Desktop Warning' : 'تحذير من BatteryGuard Desktop', msg);
+  document.getElementById('remoteAlertMsg').value = '';
+  toast(lang === 'en' ? 'Warning queued for phone ✓' : 'تم تجهيز التحذير لإرساله للموبايل ✓');
+}
+
+async function deleteDevice(deviceId) {
+  if (!confirm(lang === 'en' ? 'Remove this phone from Desktop Hub?' : 'هل تريد حذف هذا الموبايل من الديسكتوب؟')) return;
+  await bgHub.removeDevice(deviceId);
+  selectedDeviceId = null;
+  switchView('overview');
+  toast(lang === 'en' ? 'Phone removed' : 'تم حذف الموبايل');
+}
+
+/* ===== VIEW 3: CONNECT (WIFI + USB) ===== */
+function renderLanIps() {
+  const ips = (state && state.lan_ips) || [];
+  const port = state?.hub?.port || 47830;
+  const el = document.getElementById('lanIpList');
+  if (!ips.length) {
+    el.innerHTML = `<span style="color:var(--muted);">127.0.0.1:${port}</span>`;
+    return;
+  }
+  el.innerHTML = ips.map(x => `
+    <div style="display:flex;align-items:center;justify-content:space-between;background:#0B0F17;padding:7px 10px;border-radius:8px;border:1px solid var(--border);">
+      <span class="num" style="color:#7DD3FC;">${esc(x.ip)}:${port}</span>
+      <span style="font-size:11px;color:var(--muted);">${esc(x.name)}</span>
+    </div>`).join('');
+}
+
+function copyPin() {
+  const pin = state?.hub?.pin || '';
+  navigator.clipboard.writeText(pin);
+  toast(lang === 'en' ? 'PIN copied!' : 'تم نسخ كود الربط ✓');
+}
+
+async function regenPin() {
+  await bgHub.regeneratePin();
+  toast(lang === 'en' ? 'New PIN generated' : 'تم توليد كود ربط جديد ✓');
+}
+
+async function toggleAutoLink() {
+  const val = document.getElementById('hubAutoLink').checked;
+  await bgHub.updateHub({ auto_link: val });
+  toast(val
+    ? (lang === 'en' ? 'Zero-Touch Home Auto-Link ENABLED ⚡' : 'تم تفعيل الربط التلقائي لموبايلات البيت ⚡')
+    : (lang === 'en' ? 'Auto-Link DISABLED (PIN required)' : 'تم قفل الربط التلقائي (مطلوب كود PIN لأي جهاز جديد)'));
+}
+
+async function refreshFirewallStatus() {
+  const el = document.getElementById('fwStatusTxt');
+  if (!el) return;
+  const r = await bgHub.checkFirewall();
+  if (r.ok) {
+    el.innerHTML = `<span style="color:#34D399;font-weight:800;">${lang==='en'?'Ports 47830/47831 Open ✓':'البورتات 47830 / 47831 مفتوحة ✓'}</span>`;
+  } else {
+    el.innerHTML = `<span style="color:#FBBF24;font-weight:700;">${lang==='en'?'Rule not added yet — click Allow':'غير مضافة بعد — اضغط فتح البورت'}</span>`;
+  }
+}
+
+async function doSetupFirewall() {
+  toast(lang === 'en' ? 'Adding Windows Firewall rules...' : 'جاري فتح بورتات 47830 / 47831 في الجدار الناري...');
+  const r = await bgHub.setupFirewall();
+  if (r.ok) {
+    toast(lang === 'en' ? 'Windows Firewall rules added ✓' : 'تم فتح الجدار الناري بنجاح ✓');
+  } else {
+    toast('Firewall Error: ' + (r.error || 'Cancelled'));
+  }
+  refreshFirewallStatus();
+}
+
+async function refreshUsbDevices() {
+  const el = document.getElementById('usbDevicesList');
+  el.innerHTML = `<div style="color:#7DD3FC;padding:12px;">${lang==='en'?'Scanning USB ADB devices...':'جاري فحص الموبايلات المتوصلة بكابل USB...'}</div>`;
+  const r = await bgHub.listUsbDevices();
+  if (!r.ok) {
+    el.innerHTML = `<div style="color:#FCA5A5;padding:12px;">ADB Error: ${esc(r.error)}</div>`;
+    return;
+  }
+  if (!r.devices.length) {
+    el.innerHTML = `<div class="empty-state" style="padding:22px;">
+      <div style="font-size:28px;margin-bottom:6px;">🔌</div>
+      <div>${lang==='en'?'No USB Android phones detected. Plug in a cable with USB Debugging enabled and click Scan.':'مفيش موبايلات متوصلة بـ USB حالياً — وصّل الكابل وتأكد من تفعيل USB Debugging واضغط تحديث.'}</div>
+    </div>`;
+    return;
+  }
+  el.innerHTML = r.devices.map(d => `
+    <div style="background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <div>
+          <strong style="font-size:14px;">📱 ${esc(d.model)}</strong>
+          <div class="num" style="font-size:11px;color:var(--muted);">${esc(d.serial)}</div>
+        </div>
+        <span class="badge ${d.state==='device'?'green':'amber'}">${esc(d.state)}</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button class="btn primary sm" ${d.state!=='device'?'disabled':''} onclick="doUsbSync('${esc(d.serial)}')">${lang==='en'?'⚡ Pull Data Now (USB)':'⚡ سحب البيانات الآن عبر USB'}</button>
+        <button class="btn blue sm" ${(!r.apk_ready || d.state!=='device')?'disabled':''} onclick="doUsbInstall('${esc(d.serial)}')">${lang==='en'?'📲 Install v1.3 APK':'📲 تثبيت BatteryGuard v1.3'}</button>
+      </div>
+    </div>`).join('');
+}
+
+async function doUsbSync(serial) {
+  toast(lang === 'en' ? 'Pulling data via USB...' : 'جاري سحب البيانات من الموبايل عبر USB...');
+  const r = await bgHub.syncUsbDevice(serial);
+  if (r.ok) {
+    toast(lang === 'en' ? 'USB Sync triggered! Updating dashboard...' : 'تم إرسال أمر المزامنة بنجاح — البيانات بتتحدث الآن ✓');
+  } else {
+    toast('USB Sync Error: ' + (r.error || ''));
+  }
+}
+
+async function doUsbInstall(serial) {
+  toast(lang === 'en' ? 'Installing BatteryGuard v1.3 APK...' : 'جاري تثبيت BatteryGuard v1.3 ومنح الصلاحيات...');
+  const r = await bgHub.installApkToDevice(serial);
+  if (r.ok) {
+    toast(lang === 'en' ? 'Installed & launched BatteryGuard v1.3 ✓' : 'تم تثبيت وتشغيل BatteryGuard v1.3 بنجاح ✓');
+  } else {
+    toast('Install Error: ' + (r.error || ''));
+  }
+}
+
+/* ===== VIEW 4: ALERTS & EXPORT ===== */
+function renderAlerts() {
+  const list = (state && state.alerts) || [];
+  const el = document.getElementById('alertsList');
+  if (!list.length) {
+    el.innerHTML = `<div class="empty-state">${lang==='en'?'No quota alerts recorded yet.':'مفيش أي تحذيرات مسجلة حتى الآن — كله تمام!'}</div>`;
+    return;
+  }
+  el.innerHTML = list.map(a => {
+    const cls = a.severity === 'MAX' ? 'red' : (a.severity === 'WARN' ? 'amber' : 'blue');
+    return `<div class="lb-row" style="cursor:default;">
+      <span class="badge ${cls}">${esc(a.severity)}</span>
+      <div style="flex:1;">
+        <div style="font-weight:700;">${esc(a.message)}</div>
+        <div style="font-size:11px;color:var(--muted);">${new Date(a.ts).toLocaleString()}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function clearAlerts() {
+  await bgHub.clearAlerts();
+  toast(lang === 'en' ? 'Alert history cleared' : 'تم مسح سجل التنبيهات');
+}
+
+async function doExport(fmt) {
+  const r = await bgHub.exportReport(fmt);
+  if (r.ok) toast((lang === 'en' ? 'Saved: ' : 'تم الحفظ في: ') + r.filePath);
+}
+
+/* ===== BOOTSTRAP ===== */
+window.addEventListener('DOMContentLoaded', async () => {
+  state = await bgHub.getState();
+  lang = state?.hub?.lang || 'ar';
+  if (state?.hub?.theme) document.documentElement.setAttribute('data-theme', state.hub.theme);
+  applyI18n();
+  renderAll();
+  bgHub.onStateUpdated(newState => {
+    state = newState;
+    renderAll();
+  });
+});

@@ -1,0 +1,227 @@
+const { app, BrowserWindow, ipcMain, Notification, dialog, shell } = require('electron');
+const { execFile } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const { HubStore } = require('./store');
+const { HubServer, getLocalLanIps } = require('./server');
+const { PcMonitor } = require('./pc_monitor');
+const usbSync = require('./usb_sync');
+
+let mainWindow = null;
+let store = null;
+let server = null;
+let pcMonitor = null;
+
+function pushStateToRenderer() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('hub-state-updated', getSnapshot());
+  }
+}
+
+function getSnapshot() {
+  const st = store.getState();
+  return {
+    ...st,
+    lan_ips: getLocalLanIps()
+  };
+}
+
+function createWindow() {
+  const iconPath = path.join(__dirname, 'assets', 'icon.ico');
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 840,
+    minWidth: 980,
+    minHeight: 660,
+    backgroundColor: '#0B0F17',
+    title: 'BatteryGuard Desktop Hub v1.3',
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  mainWindow.on('closed', () => { mainWindow = null; });
+}
+
+app.whenReady().then(() => {
+  const dataDir = path.join(app.getPath('userData'), 'hub');
+  store = new HubStore(dataDir);
+  server = new HubServer(store, (eventType, payload) => {
+    pushStateToRenderer();
+    if (eventType === 'device-synced' && payload && Array.isArray(payload.fired_alerts)) {
+      for (const al of payload.fired_alerts) {
+        if (Notification.isSupported()) {
+          new Notification({ title: al.title, body: al.body }).show();
+        }
+      }
+    }
+    if (eventType === 'device-paired' && payload && payload.device) {
+      if (Notification.isSupported()) {
+        new Notification({
+          title: 'BatteryGuard Desktop Hub',
+          body: `تم ربط موبايل جديد: ${payload.device.alias}`
+        }).show();
+      }
+    }
+  });
+  server.start();
+  pcMonitor = new PcMonitor(store, (firedAlerts) => {
+    pushStateToRenderer();
+    if (Array.isArray(firedAlerts) && Notification.isSupported()) {
+      for (const al of firedAlerts) {
+        new Notification({ title: al.title, body: al.body }).show();
+      }
+    }
+  });
+  pcMonitor.start();
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (pcMonitor) pcMonitor.stop();
+  if (server) server.stop();
+  if (process.platform !== 'darwin') app.quit();
+});
+
+// IPC API
+ipcMain.handle('get-state', () => getSnapshot());
+
+ipcMain.handle('regenerate-pin', () => {
+  const pin = store.regeneratePin();
+  pushStateToRenderer();
+  return { ok: true, pin };
+});
+
+ipcMain.handle('update-hub', (_, patch) => {
+  store.updateHubSettings(patch || {});
+  pushStateToRenderer();
+  return { ok: true };
+});
+
+ipcMain.handle('update-household', (_, patch) => {
+  store.updateHousehold(patch || {});
+  pushStateToRenderer();
+  return { ok: true };
+});
+
+ipcMain.handle('update-device-policy', (_, { deviceId, patch }) => {
+  const dev = store.updateDevicePolicy(deviceId, patch || {});
+  pushStateToRenderer();
+  return { ok: !!dev, device: dev };
+});
+
+ipcMain.handle('send-remote-alert', (_, { deviceId, title, message }) => {
+  const ok = store.queueRemoteAlert(deviceId, title, message);
+  pushStateToRenderer();
+  return { ok };
+});
+
+ipcMain.handle('remove-device', (_, deviceId) => {
+  const ok = store.removeDevice(deviceId);
+  pushStateToRenderer();
+  return { ok };
+});
+
+ipcMain.handle('clear-alerts', () => {
+  store.clearAlerts();
+  pushStateToRenderer();
+  return { ok: true };
+});
+
+ipcMain.handle('usb-list', async () => {
+  return await usbSync.listUsbDevices();
+});
+
+ipcMain.handle('usb-sync', async (_, serial) => {
+  try {
+    const st = store.getState();
+    await usbSync.syncUsbDevice(serial, st.hub.port || 47830, st.hub.usb_token);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
+ipcMain.handle('usb-install-apk', async (_, serial) => {
+  try {
+    const r = await usbSync.installApkToDevice(serial);
+    return r;
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
+ipcMain.handle('export-report', async (_, fmt) => {
+  const st = store.getState();
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  const isCsv = fmt === 'csv';
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    title: 'Export BatteryGuard Hub Report',
+    defaultPath: `BatteryGuard_Hub_${stamp}.${isCsv ? 'csv' : 'json'}`,
+    filters: isCsv ? [{ name: 'CSV', extensions: ['csv'] }] : [{ name: 'JSON', extensions: ['json'] }]
+  });
+  if (canceled || !filePath) return { ok: false, canceled: true };
+
+  if (isCsv) {
+    const rows = ['device_id,alias,owner,brand,model,last_seen,battery_pct,today_wifi_mb,today_mob_mb,month_wifi_gb,month_mob_gb'];
+    for (const d of Object.values(st.devices)) {
+      const t = (d.network && d.network.today) || {};
+      const m = (d.network && d.network.month) || {};
+      const b = d.battery || {};
+      const esc = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+      rows.push([
+        esc(d.device_id), esc(d.alias), esc(d.owner), esc(d.brand), esc(d.model),
+        esc(new Date(d.last_seen || 0).toISOString()),
+        b.level || 0,
+        ((t.wifi_total || 0) / 1048576).toFixed(1),
+        ((t.mob_total || 0) / 1048576).toFixed(1),
+        ((m.wifi_total || 0) / 1073741824).toFixed(3),
+        ((m.mob_total || 0) / 1073741824).toFixed(3)
+      ].join(','));
+    }
+    fs.writeFileSync(filePath, '\uFEFF' + rows.join('\n'), 'utf8');
+  } else {
+    fs.writeFileSync(filePath, JSON.stringify(st, null, 2), 'utf8');
+  }
+  return { ok: true, filePath };
+});
+
+ipcMain.handle('open-external', (_, url) => {
+  if (typeof url === 'string' && (url.startsWith('https://') || url.startsWith('http://'))) {
+    shell.openExternal(url);
+  }
+});
+
+ipcMain.handle('check-firewall', () => {
+  return new Promise(resolve => {
+    execFile('netsh', ['advfirewall', 'firewall', 'show', 'rule', 'name=BatteryGuard Hub TCP'], { windowsHide: true }, (err, stdout) => {
+      resolve({ ok: !err && /BatteryGuard Hub TCP/i.test(stdout || '') });
+    });
+  });
+});
+
+ipcMain.handle('setup-firewall', () => {
+  return new Promise(resolve => {
+    const port = store.getState().hub.port || 47830;
+    const cmds = [
+      `netsh advfirewall firewall delete rule name="BatteryGuard Hub TCP" > $null 2>&1`,
+      `netsh advfirewall firewall delete rule name="BatteryGuard Hub UDP" > $null 2>&1`,
+      `netsh advfirewall firewall add rule name="BatteryGuard Hub TCP" dir=in action=allow protocol=TCP localport=${port} profile=private,domain`,
+      `netsh advfirewall firewall add rule name="BatteryGuard Hub UDP" dir=in action=allow protocol=UDP localport=47831 profile=private,domain`
+    ].join('; ');
+    const ps = `Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','${cmds.replace(/'/g, "''")}'`;
+    execFile('powershell', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 30000 }, err => {
+      if (err) resolve({ ok: false, error: err.message });
+      else resolve({ ok: true });
+    });
+  });
+});

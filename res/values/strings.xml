@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BatteryGuard</string>
+    <string name="widget_large_label">BatteryGuard — بطارية ونت (4×2)</string>
+    <string name="widget_compact_label">BatteryGuard — شريط سريع (4×1)</string>
+</resources>
