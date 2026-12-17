@@ -174,9 +174,10 @@ html, body {
 .chip.active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 
 /* Inputs & Switches */
-input[type="text"], input[type="number"], select {
+input[type="text"], input[type="number"], input[type="date"], select {
   background: #0B0F17; color: var(--text); border: 1px solid var(--border);
   border-radius: 9px; padding: 7px 10px; font-size: 13px; outline: none; width: 100%;
+  color-scheme: dark;
 }
 input:focus, select:focus { border-color: var(--accent); }
 

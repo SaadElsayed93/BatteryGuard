@@ -80,6 +80,102 @@
     <div class="content">
       <!-- VIEW 1: OVERVIEW & LEADERBOARD -->
       <section id="view-overview" class="view active">
+        <!-- DUAL PACKAGE MANAGER: DIRECT INTERNET + CONFIG (KARING/V2RAY) -->
+        <div class="card" style="border-color:rgba(16,185,129,0.38);background:linear-gradient(135deg,rgba(16,185,129,0.06),rgba(56,189,248,0.05) 55%,rgba(167,139,250,0.07));">
+          <div class="card-hdr">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span class="card-title" data-i18n="pkg_mgr_title">📦 إدارة الباقات ومواعيد الشحن (النت العادي + الكونفيج)</span>
+              <span class="badge green" id="pkgTotalRemBadge">--</span>
+            </div>
+            <button class="btn primary sm" onclick="togglePkgEdit()" data-i18n="pkg_edit_btn">⚙ تعديل تاريخ وحجم الباقات</button>
+          </div>
+
+          <!-- DUAL PACKAGE EDITOR -->
+          <div id="pkgEditPanel" style="display:none;background:var(--card2);padding:14px;border-radius:13px;margin-bottom:14px;border:1px solid var(--border);">
+            <div class="grid2" style="margin-bottom:10px;">
+              <!-- DIRECT PACKAGE FORM -->
+              <div style="background:#0B0F17;padding:12px;border-radius:12px;border:1px solid rgba(56,189,248,0.3);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                  <strong style="color:#38BDF8;font-size:13.5px;" data-i18n="pkg_dir_hdr">🌐 باقة النت العادي (الراوتر / Direct)</strong>
+                  <label class="switch"><input type="checkbox" id="pkDirEn"><span class="slider"></span></label>
+                </div>
+                <div class="grid2" style="margin-bottom:8px;">
+                  <div>
+                    <div class="kpi-lbl" data-i18n="pkg_start_lbl">تاريخ شحن الباقة</div>
+                    <input type="date" id="pkDirStart">
+                  </div>
+                  <div>
+                    <div class="kpi-lbl" data-i18n="pkg_gb_lbl">حجم الباقة (GB)</div>
+                    <input type="number" id="pkDirGb" min="1" max="50000" value="250">
+                  </div>
+                </div>
+                <div class="grid3" style="margin-bottom:8px;">
+                  <div>
+                    <div class="kpi-lbl" data-i18n="pkg_days_lbl">المدة (يوم)</div>
+                    <input type="number" id="pkDirDays" min="1" max="365" value="30">
+                  </div>
+                  <div>
+                    <div class="kpi-lbl" data-i18n="pkg_init_lbl">مستهلك مسبقاً (GB)</div>
+                    <input type="number" id="pkDirInit" min="0" max="50000" step="0.1" value="0">
+                  </div>
+                  <div>
+                    <div class="kpi-lbl" data-i18n="warn_pct_lbl">تحذير (%)</div>
+                    <input type="number" id="pkDirWarn" min="50" max="99" value="80">
+                  </div>
+                </div>
+                <div>
+                  <div class="kpi-lbl" data-i18n="pkg_dir_mode_lbl">طريقة حساب استهلاك النت العادي</div>
+                  <select id="pkDirIncVpn">
+                    <option value="0" data-i18n="pkg_mode_direct">النت العادي فقط (بدون الكونفيج)</option>
+                    <option value="1" data-i18n="pkg_mode_all">كل استهلاك الـ Wi-Fi (العادي + الكونفيج)</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- CONFIG / VPN PACKAGE FORM -->
+              <div style="background:#0B0F17;padding:12px;border-radius:12px;border:1px solid rgba(167,139,250,0.35);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                  <strong style="color:#A78BFA;font-size:13.5px;" data-i18n="pkg_cfg_hdr">🔒 باقة الكونفيج (Karing / V2Ray / VPN)</strong>
+                  <label class="switch"><input type="checkbox" id="pkCfgEn"><span class="slider"></span></label>
+                </div>
+                <div class="grid2" style="margin-bottom:8px;">
+                  <div>
+                    <div class="kpi-lbl" data-i18n="pkg_cfg_start_lbl">تاريخ شحن الكونفيج</div>
+                    <input type="date" id="pkCfgStart">
+                  </div>
+                  <div>
+                    <div class="kpi-lbl" data-i18n="pkg_gb_lbl">حجم الباقة (GB)</div>
+                    <input type="number" id="pkCfgGb" min="1" max="50000" value="200">
+                  </div>
+                </div>
+                <div class="grid3" style="margin-bottom:8px;">
+                  <div>
+                    <div class="kpi-lbl" data-i18n="pkg_days_lbl">المدة (يوم)</div>
+                    <input type="number" id="pkCfgDays" min="1" max="365" value="30">
+                  </div>
+                  <div>
+                    <div class="kpi-lbl" data-i18n="pkg_init_lbl">مستهلك مسبقاً (GB)</div>
+                    <input type="number" id="pkCfgInit" min="0" max="50000" step="0.1" value="0">
+                  </div>
+                  <div>
+                    <div class="kpi-lbl" data-i18n="warn_pct_lbl">تحذير (%)</div>
+                    <input type="number" id="pkCfgWarn" min="50" max="99" value="80">
+                  </div>
+                </div>
+                <div style="font-size:11px;color:var(--muted);padding-top:6px;" data-i18n="pkg_cfg_hint">
+                  بيتحسب تلقائياً من استهلاك الكونفيج على اللاب + كل الموبايلات بداية من تاريخ شحنه.
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;">
+              <button class="btn" onclick="togglePkgEdit()" data-i18n="cancel_btn">إلغاء</button>
+              <button class="btn primary" onclick="savePackages(true)" data-i18n="pkg_save_btn">حفظ إعدادات الباقات ✓</button>
+            </div>
+          </div>
+
+          <div id="dualPackagesBody"></div>
+        </div>
+
         <!-- HOUSEHOLD SHARED PACKAGE CARD -->
         <div class="card" style="border-color:rgba(56,189,248,0.32);">
           <div class="card-hdr">

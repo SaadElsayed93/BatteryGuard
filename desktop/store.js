@@ -30,6 +30,34 @@ function defaultPolicy(overrides = {}) {
   };
 }
 
+function todayDateStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function defaultPackages() {
+  const today = todayDateStr();
+  return {
+    direct: {
+      enabled: true,
+      start_date: today,
+      duration_days: 30,
+      quota_gb: 250,
+      initial_used_gb: 0,
+      warn_pct: 80,
+      include_vpn: false
+    },
+    config: {
+      enabled: true,
+      start_date: today,
+      duration_days: 30,
+      quota_gb: 200,
+      initial_used_gb: 0,
+      warn_pct: 80
+    }
+  };
+}
+
 class HubStore {
   constructor(dataDir) {
     this.dataDir = dataDir;
@@ -58,6 +86,7 @@ class HubStore {
         warn_pct: 80,
         billing_day: 1
       },
+      packages: defaultPackages(),
       devices: {},
       alerts: []
     };
@@ -68,12 +97,22 @@ class HubStore {
       if (fs.existsSync(this.filePath)) {
         const raw = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
         const def = this._defaultState();
-        return {
+        const rawPkgs = raw.packages || {};
+        const state = {
           hub: { ...def.hub, ...(raw.hub || {}) },
           household: { ...def.household, ...(raw.household || {}) },
+          packages: {
+            direct: { ...def.packages.direct, ...(rawPkgs.direct || {}) },
+            config: { ...def.packages.config, ...(rawPkgs.config || {}) }
+          },
           devices: raw.devices || {},
           alerts: Array.isArray(raw.alerts) ? raw.alerts : []
         };
+        // Backfill daily_ledger for existing devices seamlessly
+        for (const dev of Object.values(state.devices)) {
+          this._syncDeviceDailyLedger(dev);
+        }
+        return state;
       }
     } catch (e) {
       console.error('Failed loading hub_data.json, resetting defaults:', e.message);
@@ -81,6 +120,79 @@ class HubStore {
     const fresh = this._defaultState();
     this._save(fresh);
     return fresh;
+  }
+
+  _syncDeviceDailyLedger(dev) {
+    if (!dev) return;
+    if (!dev.daily_ledger) dev.daily_ledger = {};
+    const tKey = todayDateStr();
+    const net = dev.network || {};
+
+    // Seed from PC's pc_daily if laptop
+    if (dev.is_pc && dev.pc_daily) {
+      for (const [dk, row] of Object.entries(dev.pc_daily)) {
+        const prev = dev.daily_ledger[dk] || { wifi: 0, mobile: 0, vpn: 0, direct: 0 };
+        const vpn = Math.max(prev.vpn || 0, row.vpn || 0);
+        const dir = Math.max(prev.direct || 0, row.direct || 0);
+        dev.daily_ledger[dk] = {
+          wifi: Math.max(prev.wifi || 0, vpn + dir),
+          mobile: 0,
+          vpn,
+          direct: dir
+        };
+      }
+    }
+
+    // Seed past 7 days Wi-Fi / Mobile from phone daily_7d
+    if (Array.isArray(net.daily_7d)) {
+      for (const d7 of net.daily_7d) {
+        if (!d7 || !d7.date) continue;
+        const prev = dev.daily_ledger[d7.date] || { wifi: 0, mobile: 0, vpn: 0, direct: 0 };
+        dev.daily_ledger[d7.date] = {
+          wifi: Math.max(prev.wifi || 0, d7.wifi || 0),
+          mobile: Math.max(prev.mobile || 0, d7.mobile || 0),
+          vpn: Math.max(prev.vpn || 0, d7.vpn || 0),
+          direct: Math.max(prev.direct || 0, d7.direct || 0)
+        };
+      }
+    }
+
+    // Update today's exact tracked VPN / Direct / Wi-Fi / Mobile
+    if (net.today) {
+      const td = net.today;
+      const prev = dev.daily_ledger[tKey] || { wifi: 0, mobile: 0, vpn: 0, direct: 0 };
+      dev.daily_ledger[tKey] = {
+        wifi: Math.max(prev.wifi || 0, td.wifi_total || 0),
+        mobile: Math.max(prev.mobile || 0, td.mob_total || 0),
+        vpn: Math.max(prev.vpn || 0, td.vpn_total || 0),
+        direct: Math.max(prev.direct || 0, td.direct_total || 0)
+      };
+    }
+
+    // Prune older than 90 days
+    const keys = Object.keys(dev.daily_ledger).sort();
+    if (keys.length > 90) {
+      for (const oldK of keys.slice(0, keys.length - 90)) delete dev.daily_ledger[oldK];
+    }
+  }
+
+  updatePackages(patch) {
+    if (!this.data.packages) this.data.packages = defaultPackages();
+    for (const kind of ['direct', 'config']) {
+      if (patch && patch[kind]) {
+        const src = patch[kind];
+        const dst = this.data.packages[kind];
+        if (typeof src.enabled === 'boolean') dst.enabled = src.enabled;
+        if (src.start_date && /^\d{4}-\d{2}-\d{2}$/.test(src.start_date)) dst.start_date = src.start_date;
+        if (src.duration_days != null) dst.duration_days = Math.max(1, Math.min(365, Number(src.duration_days) || 30));
+        if (src.quota_gb != null) dst.quota_gb = Math.max(1, Math.min(50000, Number(src.quota_gb) || 100));
+        if (src.initial_used_gb != null) dst.initial_used_gb = Math.max(0, Math.min(50000, Number(src.initial_used_gb) || 0));
+        if (src.warn_pct != null) dst.warn_pct = Math.max(50, Math.min(99, Number(src.warn_pct) || 80));
+        if (kind === 'direct' && typeof src.include_vpn === 'boolean') dst.include_vpn = src.include_vpn;
+      }
+    }
+    this._save();
+    return this.data.packages;
   }
 
   _save(obj = this.data) {
@@ -201,6 +313,8 @@ class HubStore {
     dev.pending_alert = null;
     const pendingUpdateNotify = !!dev.pending_update_notify;
     dev.pending_update_notify = false;
+
+    this._syncDeviceDailyLedger(dev);
 
     // Check desktop-level quota alerts for this device + household
     const firedAlerts = this._evaluateAlerts(dev);

@@ -55,7 +55,22 @@ const I18N = {
     ota_card_title: '🚀 التحديث اللاسلكي لكل الموبايلات (Wi-Fi LAN OTA)',
     ota_card_desc: 'ابعت أحدث نسخة من BatteryGuard لكل الموبايلات المرتبطة في البيت عبر الواي فاي بضغطة واحدة! الموبايل هيحمّلها أوتوماتيك ويطلعله إشعار فوري + شريط تحديث دائم جوا التطبيق نفسه لو نسي يضغط على الإشعار.',
     btn_ota_all: '🚀 إرسال التحديث لكل الموبايلات الآن',
-    btn_ota_pick: '📂 اختيار ملف APK جديد...'
+    btn_ota_pick: '📂 اختيار ملف APK جديد...',
+    pkg_mgr_title: '📦 إدارة الباقات ومواعيد الشحن (النت العادي + الكونفيج)',
+    pkg_edit_btn: '⚙ تعديل تاريخ وحجم الباقات',
+    pkg_dir_hdr: '🌐 باقة النت العادي (الراوتر / Direct)',
+    pkg_cfg_hdr: '🔒 باقة الكونفيج (Karing / V2Ray / VPN)',
+    pkg_start_lbl: 'تاريخ شحن الباقة',
+    pkg_cfg_start_lbl: 'تاريخ شحن الكونفيج',
+    pkg_gb_lbl: 'حجم الباقة (GB)',
+    pkg_days_lbl: 'المدة (يوم)',
+    pkg_init_lbl: 'مستهلك مسبقاً (GB)',
+    pkg_dir_mode_lbl: 'طريقة حساب استهلاك النت العادي',
+    pkg_mode_direct: 'النت العادي فقط (بدون الكونفيج)',
+    pkg_mode_all: 'كل استهلاك الـ Wi-Fi (العادي + الكونفيج)',
+    pkg_cfg_hint: 'بيتحسب تلقائياً من استهلاك الكونفيج على اللاب + كل الموبايلات بداية من تاريخ شحنه.',
+    pkg_save_btn: 'حفظ إعدادات الباقات ✓',
+    cancel_btn: 'إلغاء'
   },
   en: {
     sb_sub: 'Multi-Phone Network & Battery Hub',
@@ -100,7 +115,22 @@ const I18N = {
     ota_card_title: '🚀 Wireless LAN OTA Update (All Linked Phones)',
     ota_card_desc: 'Push the latest BatteryGuard APK to every linked home phone over Wi-Fi in 1 click! Phones pre-download automatically and show both an instant notification and a persistent in-app Update banner.',
     btn_ota_all: '🚀 Push Update to All Phones Now',
-    btn_ota_pick: '📂 Pick Custom APK File...'
+    btn_ota_pick: '📂 Pick Custom APK File...',
+    pkg_mgr_title: '📦 Dual Package Manager (Direct Internet + VPN Config)',
+    pkg_edit_btn: '⚙ Edit Recharge Dates & Quotas',
+    pkg_dir_hdr: '🌐 Direct Internet Package (Router / Regular)',
+    pkg_cfg_hdr: '🔒 Config / VPN Package (Karing / V2Ray)',
+    pkg_start_lbl: 'Recharge Date',
+    pkg_cfg_start_lbl: 'Config Recharge Date',
+    pkg_gb_lbl: 'Package Size (GB)',
+    pkg_days_lbl: 'Validity (Days)',
+    pkg_init_lbl: 'Pre-used Offset (GB)',
+    pkg_dir_mode_lbl: 'Direct Package Counting Mode',
+    pkg_mode_direct: 'Direct Traffic Only (Excl. VPN Config)',
+    pkg_mode_all: 'All Wi-Fi Traffic (Direct + Config)',
+    pkg_cfg_hint: 'Automatically sums VPN/Config traffic across PC + all linked phones since its recharge date.',
+    pkg_save_btn: 'Save Package Settings ✓',
+    cancel_btn: 'Cancel'
   }
 };
 
@@ -271,6 +301,245 @@ function renderSidebarDevices() {
   }).join('');
 }
 
+/* ===== DUAL PACKAGE MANAGER (DIRECT INTERNET + VPN CONFIG) ===== */
+function localTodayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function addDaysStr(dateStr, days) {
+  const p = String(dateStr || localTodayStr()).split('-').map(Number);
+  const dt = new Date(p[0], (p[1] || 1) - 1, p[2] || 1);
+  dt.setDate(dt.getDate() + (Number(days) || 30));
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+function daysBetween(startStr, endStr) {
+  const a = new Date(startStr + 'T00:00:00');
+  const b = new Date(endStr + 'T00:00:00');
+  return Math.round((b - a) / 86400000);
+}
+
+function togglePkgEdit() {
+  const p = document.getElementById('pkgEditPanel');
+  p.style.display = p.style.display === 'none' ? 'block' : 'none';
+}
+
+async function savePackages(closePanel = false) {
+  const patch = {
+    direct: {
+      enabled: document.getElementById('pkDirEn').checked,
+      start_date: document.getElementById('pkDirStart').value || localTodayStr(),
+      quota_gb: parseFloat(document.getElementById('pkDirGb').value || '250'),
+      duration_days: parseInt(document.getElementById('pkDirDays').value || '30', 10),
+      initial_used_gb: parseFloat(document.getElementById('pkDirInit').value || '0'),
+      warn_pct: parseInt(document.getElementById('pkDirWarn').value || '80', 10),
+      include_vpn: document.getElementById('pkDirIncVpn').value === '1'
+    },
+    config: {
+      enabled: document.getElementById('pkCfgEn').checked,
+      start_date: document.getElementById('pkCfgStart').value || localTodayStr(),
+      quota_gb: parseFloat(document.getElementById('pkCfgGb').value || '200'),
+      duration_days: parseInt(document.getElementById('pkCfgDays').value || '30', 10),
+      initial_used_gb: parseFloat(document.getElementById('pkCfgInit').value || '0'),
+      warn_pct: parseInt(document.getElementById('pkCfgWarn').value || '80', 10)
+    }
+  };
+  await bgHub.updatePackages(patch);
+  if (closePanel) document.getElementById('pkgEditPanel').style.display = 'none';
+  toast(lang === 'en' ? 'Package recharge dates & quotas saved ✓' : 'تم حفظ مواعيد وحجم الباقات بنجاح ✓');
+}
+
+async function rechargePackageToday(kind) {
+  const lbl = kind === 'config'
+    ? (lang === 'en' ? 'Reset Config/VPN package start date to TODAY and offset to 0?' : 'هل شحنت باقة الكونفيج النهاردة؟ سيتم ضبط تاريخ البداية لليوم وتصفير المستهلك المسبق.')
+    : (lang === 'en' ? 'Reset Direct Internet package start date to TODAY and offset to 0?' : 'هل شحنت باقة النت العادي النهاردة؟ سيتم ضبط تاريخ البداية لليوم وتصفير المستهلك المسبق.');
+  if (!confirm(lbl)) return;
+  await bgHub.updatePackages({
+    [kind]: { start_date: localTodayStr(), initial_used_gb: 0, enabled: true }
+  });
+  toast(lang === 'en' ? 'Package renewed from today ✓' : 'تم تجديد الباقة من النهاردة بنجاح ✓');
+}
+
+function computePackageUsage(devs, pkg, kind) {
+  const today = localTodayStr();
+  const start = pkg.start_date || today;
+  const endDate = addDaysStr(start, pkg.duration_days || 30);
+  const elapsedDays = Math.max(1, daysBetween(start, today) + 1);
+  const daysLeft = Math.max(0, daysBetween(today, endDate));
+  const quotaBytes = Math.max(1, (Number(pkg.quota_gb) || 100) * 1073741824);
+  const initBytes = Math.max(0, (Number(pkg.initial_used_gb) || 0) * 1073741824);
+
+  const perDevice = [];
+  let trackedBytes = 0;
+  for (const d of devs) {
+    let devBytes = 0;
+    const ledger = d.daily_ledger || {};
+    for (const [dk, row] of Object.entries(ledger)) {
+      if (dk < start || dk > today) continue;
+      if (kind === 'config') {
+        devBytes += row.vpn || 0;
+      } else {
+        devBytes += pkg.include_vpn ? (row.wifi || 0) : (row.direct || 0);
+      }
+    }
+    trackedBytes += devBytes;
+    if (devBytes > 0) {
+      perDevice.push({
+        id: d.device_id,
+        name: (d.owner && d.owner.trim()) ? d.owner.trim() : d.alias,
+        is_pc: !!d.is_pc,
+        bytes: devBytes
+      });
+    }
+  }
+  perDevice.sort((a, b) => b.bytes - a.bytes);
+
+  const totalUsed = trackedBytes + initBytes;
+  const remaining = Math.max(0, quotaBytes - totalUsed);
+  const pct = Math.min(100, (totalUsed * 100) / quotaBytes);
+  const avgDaily = totalUsed / elapsedDays;
+  const estDaysLeft = avgDaily > 1048576 ? Math.floor(remaining / avgDaily) : daysLeft;
+
+  return {
+    start, endDate, elapsedDays, daysLeft,
+    quotaBytes, initBytes, trackedBytes, totalUsed, remaining, pct, avgDaily, estDaysLeft, perDevice
+  };
+}
+
+function renderDualPackages(devs) {
+  const pkgs = (state && state.packages) || {};
+  const dir = pkgs.direct || { enabled: true, start_date: localTodayStr(), duration_days: 30, quota_gb: 250, initial_used_gb: 0, warn_pct: 80, include_vpn: false };
+  const cfg = pkgs.config || { enabled: true, start_date: localTodayStr(), duration_days: 30, quota_gb: 200, initial_used_gb: 0, warn_pct: 80 };
+
+  // Populate editor inputs (only when editor is closed so typing isn't interrupted)
+  const ed = document.getElementById('pkgEditPanel');
+  if (ed && ed.style.display === 'none') {
+    document.getElementById('pkDirEn').checked = !!dir.enabled;
+    document.getElementById('pkDirStart').value = dir.start_date || localTodayStr();
+    document.getElementById('pkDirGb').value = dir.quota_gb || 250;
+    document.getElementById('pkDirDays').value = dir.duration_days || 30;
+    document.getElementById('pkDirInit').value = dir.initial_used_gb || 0;
+    document.getElementById('pkDirWarn').value = dir.warn_pct || 80;
+    document.getElementById('pkDirIncVpn').value = dir.include_vpn ? '1' : '0';
+
+    document.getElementById('pkCfgEn').checked = !!cfg.enabled;
+    document.getElementById('pkCfgStart').value = cfg.start_date || localTodayStr();
+    document.getElementById('pkCfgGb').value = cfg.quota_gb || 200;
+    document.getElementById('pkCfgDays').value = cfg.duration_days || 30;
+    document.getElementById('pkCfgInit').value = cfg.initial_used_gb || 0;
+    document.getElementById('pkCfgWarn').value = cfg.warn_pct || 80;
+  }
+
+  const uDir = computePackageUsage(devs, dir, 'direct');
+  const uCfg = computePackageUsage(devs, cfg, 'config');
+
+  const totQuota = (dir.enabled ? uDir.quotaBytes : 0) + (cfg.enabled ? uCfg.quotaBytes : 0);
+  const totUsed = (dir.enabled ? uDir.totalUsed : 0) + (cfg.enabled ? uCfg.totalUsed : 0);
+  const totRem = Math.max(0, totQuota - totUsed);
+  const totPct = totQuota > 0 ? Math.min(100, (totUsed * 100) / totQuota) : 0;
+
+  const remBadge = document.getElementById('pkgTotalRemBadge');
+  if (remBadge) {
+    remBadge.textContent = totQuota > 0
+      ? (lang === 'en' ? `Total Left: ${fmtBytes(totRem)} / ${fmtBytes(totQuota)}` : `إجمالي المتبقي: ${fmtBytes(totRem)} من ${fmtBytes(totQuota)}`)
+      : (lang === 'en' ? 'Packages Disabled' : 'الباقات مقفولة');
+    remBadge.className = 'badge ' + (totPct >= 100 ? 'red' : (totPct >= 80 ? 'amber' : 'green'));
+  }
+
+  const renderOne = (kind, pkg, u, accentCol, titleTxt, modeTag) => {
+    if (!pkg.enabled) {
+      return `<div style="background:var(--card2);border:1px solid var(--border);border-radius:14px;padding:14px;opacity:0.7;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="color:${accentCol};">${titleTxt}</strong>
+          <span class="badge muted">${lang==='en'?'Disabled':'مقفولة'}</span>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-top:8px;">${lang==='en'?'Click Edit Recharge Dates & Quotas to enable.':'اضغط "تعديل تاريخ وحجم الباقات" لتفعيلها.'}</div>
+      </div>`;
+    }
+    const barCol = u.pct >= 100 ? '#EF4444' : (u.pct >= (pkg.warn_pct || 80) ? '#F59E0B' : accentCol);
+    const segs = [];
+    if (u.initBytes > 0) {
+      const p0 = Math.min(100, (u.initBytes * 100) / u.quotaBytes);
+      segs.push(`<div class="stack-seg" style="width:${p0.toFixed(2)}%;background:#64748B;" title="Pre-used: ${fmtBytes(u.initBytes)}"></div>`);
+    }
+    u.perDevice.forEach((pd, i) => {
+      const pi = Math.min(100, (pd.bytes * 100) / u.quotaBytes);
+      const col = DEVICE_COLORS[i % DEVICE_COLORS.length];
+      segs.push(`<div class="stack-seg" style="width:${pi.toFixed(2)}%;background:${col};" title="${esc(pd.name)}: ${fmtBytes(pd.bytes)}"></div>`);
+    });
+    const chips = u.perDevice.map((pd, i) => {
+      const col = DEVICE_COLORS[i % DEVICE_COLORS.length];
+      return `<span class="badge muted" style="cursor:pointer;font-size:10.5px;" onclick="switchView('device','${esc(pd.id)}')">
+        <span style="width:7px;height:7px;border-radius:50%;background:${col};"></span>
+        ${pd.is_pc ? '💻' : '📱'} ${esc(pd.name)}: <strong class="num" style="color:var(--text);">${fmtBytes(pd.bytes)}</strong>
+      </span>`;
+    }).join('');
+
+    return `<div style="background:var(--card2);border:1px solid ${barCol}55;border-radius:14px;padding:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <div>
+          <strong style="color:${accentCol};font-size:14px;">${titleTxt}</strong>
+          <div style="font-size:11px;color:var(--muted);margin-top:2px;">
+            📅 ${lang==='en'?'Recharged':'الشحن'}: <strong class="num" style="color:var(--text);">${u.start}</strong> ← ${lang==='en'?'Ends':'الانتهاء'}: <strong class="num">${u.endDate}</strong>
+            • <span style="color:${u.daysLeft<=3?'#FCA5A5':'#34D399'};font-weight:700;">${lang==='en'?`${u.daysLeft}d left`:`متبقي ${u.daysLeft} يوم`}</span>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          ${modeTag ? `<span class="badge muted" style="font-size:10px;">${modeTag}</span>` : ''}
+          <button class="btn sm" onclick="rechargePackageToday('${kind}')" title="${lang==='en'?'Reset start date to today':'تجديد من النهاردة'}">🔄 ${lang==='en'?'Renew Today':'شحنت اليوم'}</button>
+        </div>
+      </div>
+
+      <div class="grid3" style="margin-bottom:10px;gap:8px;">
+        <div style="background:#0B0F17;padding:9px 10px;border-radius:10px;">
+          <div class="kpi-lbl" style="margin-bottom:2px;">${lang==='en'?'Used':'المستهلك'}</div>
+          <div class="num" style="font-size:16px;font-weight:900;color:${barCol};">${fmtBytes(u.totalUsed)}</div>
+          <div style="font-size:10.5px;color:var(--muted);">${u.pct.toFixed(1)}%</div>
+        </div>
+        <div style="background:#0B0F17;padding:9px 10px;border-radius:10px;border:1px solid rgba(16,185,129,0.28);">
+          <div class="kpi-lbl" style="margin-bottom:2px;">${lang==='en'?'Remaining':'المتبقي'}</div>
+          <div class="num" style="font-size:16px;font-weight:900;color:${u.remaining<=0?'#EF4444':'#34D399'};">${fmtBytes(u.remaining)}</div>
+          <div style="font-size:10.5px;color:var(--muted);">${lang==='en'?'of':'من'} ${pkg.quota_gb} GB</div>
+        </div>
+        <div style="background:#0B0F17;padding:9px 10px;border-radius:10px;">
+          <div class="kpi-lbl" style="margin-bottom:2px;">${lang==='en'?'Daily Avg':'المتوسط اليومي'}</div>
+          <div class="num" style="font-size:15px;font-weight:800;color:#7DD3FC;">${fmtBytes(u.avgDaily)}</div>
+          <div style="font-size:10.5px;color:var(--muted);">${lang==='en'?`Day ${u.elapsedDays}/${pkg.duration_days}`:`يوم ${u.elapsedDays} من ${pkg.duration_days}`}</div>
+        </div>
+      </div>
+
+      <div class="stack-bar" style="height:12px;">${segs.join('')}</div>
+      ${u.initBytes > 0 ? `<div style="font-size:10.5px;color:var(--muted);margin-top:5px;">+ ${lang==='en'?'Pre-used offset:':'مستهلك مسبقاً قبل التتبع:'} <strong class="num">${fmtBytes(u.initBytes)}</strong> • ${lang==='en'?'Tracked live:':'المتتبع فعلياً:'} <strong class="num">${fmtBytes(u.trackedBytes)}</strong></div>` : ''}
+      ${chips ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${chips}</div>` : `<div style="font-size:11px;color:var(--muted);margin-top:7px;">${lang==='en'?'Live usage since recharge date will accumulate here automatically.':'الاستهلاك الفعلي بداية من تاريخ الشحن هيتجمّع هنا تلقائياً مع كل مزامنة.'}</div>`}
+    </div>`;
+  };
+
+  const summaryStrip = totQuota > 0 ? `
+    <div class="grid3" style="margin-bottom:12px;gap:10px;">
+      <div style="background:#0B0F17;border:1px solid var(--border);border-radius:11px;padding:10px 13px;display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:12px;color:var(--muted);font-weight:700;">${lang==='en'?'Combined Packages Size':'إجمالي حجم الباقتين'}</span>
+        <strong class="num" style="font-size:15px;color:var(--text);">${fmtBytes(totQuota)}</strong>
+      </div>
+      <div style="background:#0B0F17;border:1px solid var(--border);border-radius:11px;padding:10px 13px;display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:12px;color:var(--muted);font-weight:700;">${lang==='en'?'Total Used (Direct + Config)':'إجمالي المستهلك (عادي + كونفيج)'}</span>
+        <strong class="num" style="font-size:15px;color:#F59E0B;">${fmtBytes(totUsed)} (${totPct.toFixed(1)}%)</strong>
+      </div>
+      <div style="background:#0B0F17;border:1px solid rgba(16,185,129,0.35);border-radius:11px;padding:10px 13px;display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:12px;color:#34D399;font-weight:800;">${lang==='en'?'Grand Total Remaining':'إجمالي المتبقي الكلي'}</span>
+        <strong class="num" style="font-size:17px;color:#34D399;">${fmtBytes(totRem)}</strong>
+      </div>
+    </div>` : '';
+
+  const bodyEl = document.getElementById('dualPackagesBody');
+  if (bodyEl) {
+    bodyEl.innerHTML = summaryStrip + `<div class="grid2" style="margin-bottom:0;">
+      ${renderOne('direct', dir, uDir, '#38BDF8', lang==='en'?'🌐 Direct Internet Package':'🌐 باقة النت العادي', dir.include_vpn ? (lang==='en'?'All Wi-Fi':'كل الـ Wi-Fi') : (lang==='en'?'Direct Only':'عادي فقط'))}
+      ${renderOne('config', cfg, uCfg, '#A78BFA', lang==='en'?'🔒 Config / VPN Package':'🔒 باقة الكونفيج (Karing/V2Ray)', 'VPN / Config')}
+    </div>`;
+  }
+}
+
 /* ===== VIEW 1: OVERVIEW ===== */
 function toggleHhEdit() {
   const p = document.getElementById('hhEditPanel');
@@ -300,6 +569,7 @@ function setLbSort(s, btn) {
 
 function renderOverview() {
   const devs = getDevicesArray();
+  renderDualPackages(devs);
   const hh = state.household || {};
   document.getElementById('hhEnabled').checked = !!hh.enabled;
   document.getElementById('hhMonthGb').value = hh.monthly_wifi_gb || 250;

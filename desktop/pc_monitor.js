@@ -322,6 +322,7 @@ class PcMonitor {
         apps_by_day: appsByDay
       };
 
+      this.store._syncDeviceDailyLedger(dev);
       const fired = this.store._evaluateAlerts(dev);
       this.store._save();
       this.onUpdated(fired);

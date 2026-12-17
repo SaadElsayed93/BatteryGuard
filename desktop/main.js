@@ -115,6 +115,12 @@ ipcMain.handle('update-household', (_, patch) => {
   return { ok: true };
 });
 
+ipcMain.handle('update-packages', (_, patch) => {
+  store.updatePackages(patch || {});
+  pushStateToRenderer();
+  return { ok: true };
+});
+
 async function triggerUsbSyncAllConnected() {
   try {
     const st = store.getState();

@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('bgHub', {
   regeneratePin: () => ipcRenderer.invoke('regenerate-pin'),
   updateHub: (patch) => ipcRenderer.invoke('update-hub', patch),
   updateHousehold: (patch) => ipcRenderer.invoke('update-household', patch),
+  updatePackages: (patch) => ipcRenderer.invoke('update-packages', patch),
   updateDevicePolicy: (deviceId, patch) => ipcRenderer.invoke('update-device-policy', { deviceId, patch }),
   sendRemoteAlert: (deviceId, title, message) => ipcRenderer.invoke('send-remote-alert', { deviceId, title, message }),
   removeDevice: (deviceId) => ipcRenderer.invoke('remove-device', deviceId),
