@@ -781,8 +781,8 @@ function renderOverview() {
   const pkDir = (state.packages && state.packages.direct) || { enabled: true, start_date: localTodayStr(), duration_days: 30, quota_gb: 250 };
   const uCfgMap = {};
   const uDirMap = {};
-  for (const row of computePackageUsage(devs, pkCfg, 'config').perDevice) uCfgMap[row.device_id] = row.bytes;
-  for (const row of computePackageUsage(devs, pkDir, 'direct').perDevice) uDirMap[row.device_id] = row.bytes;
+  for (const row of computePackageUsage(devs, pkCfg, 'config').perDevice) uCfgMap[row.id] = row.bytes;
+  for (const row of computePackageUsage(devs, pkDir, 'direct').perDevice) uDirMap[row.id] = row.bytes;
 
   const metricOf = d => {
     if (lbSort === 'today_wifi') return todayWifiOf(d);
