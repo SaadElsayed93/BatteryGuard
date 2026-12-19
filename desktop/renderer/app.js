@@ -290,7 +290,7 @@ function renderSidebarDevices() {
     const col = DEVICE_COLORS[idx % DEVICE_COLORS.length];
     const online = d.is_pc || (Date.now() - (d.last_seen || 0)) < 20 * 60 * 1000;
     const mWifi = d.network?.month?.wifi_total || 0;
-    const tWifi = d.network?.today?.wifi_total || 0;
+    const tWifi = todayWifiOf(d);
     const lvl = d.battery?.level ?? '--';
     const ico = d.is_pc ? '💻' : '📱';
     const mainTitle = (d.owner && d.owner.trim()) ? d.owner.trim() : d.alias;
@@ -323,6 +323,16 @@ function localTodayStr() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+function isSyncedToday(d) {
+  if (!d) return false;
+  if (d.is_pc) return true;
+  if (!d.last_seen) return false;
+  const dt = new Date(d.last_seen);
+  const dk = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  return dk === localTodayStr();
+}
+function todayWifiOf(d) { return isSyncedToday(d) ? (d?.network?.today?.wifi_total || 0) : 0; }
+function todayMobOf(d)  { return isSyncedToday(d) ? (d?.network?.today?.mob_total || 0) : 0; }
 
 function addDaysStr(dateStr, days) {
   const p = String(dateStr || localTodayStr()).split('-').map(Number);
@@ -645,9 +655,9 @@ function renderOverview() {
   let allVpnM = 0, allDirM = 0, allVpnT = 0, allDirT = 0, activeVpnCount = 0;
   devs.forEach(d => {
     allWifiM += d.network?.month?.wifi_total || 0;
-    allWifiT += d.network?.today?.wifi_total || 0;
+    allWifiT += todayWifiOf(d);
     allMobM += d.network?.month?.mob_total || 0;
-    allMobT += d.network?.today?.mob_total || 0;
+    allMobT += todayMobOf(d);
     allVpnM += d.network?.month?.vpn_total || 0;
     allDirM += d.network?.month?.direct_total || 0;
     allVpnT += d.network?.today?.vpn_total || 0;
@@ -768,7 +778,7 @@ function renderOverview() {
 
   // Leaderboard
   const metricOf = d => {
-    if (lbSort === 'today_wifi') return d.network?.today?.wifi_total || 0;
+    if (lbSort === 'today_wifi') return todayWifiOf(d);
     if (lbSort === 'month_mob') return d.network?.month?.mob_total || 0;
     if (lbSort === 'month_all') return d.network?.month?.grand_total || 0;
     return d.network?.month?.wifi_total || 0;
@@ -809,7 +819,7 @@ function renderOverview() {
         </div>
         <div style="text-align:end;flex-shrink:0;">
           <div class="num" style="font-size:16px;font-weight:900;color:${col};">${fmtBytes(val)}</div>
-          <div style="font-size:11px;color:var(--muted);">${share}% ${lang==='en'?'share':'من الإجمالي'}</div>
+          <div style="font-size:11px;color:var(--muted);">${(lbSort === 'today_wifi' && !isSyncedToday(d)) ? (lang==='en'?'Not synced today':'لم يزامن اليوم') : (`${share}% ${lang==='en'?'share':'من الإجمالي'}`)}</div>
         </div>
       </div>`;
     }).join('');
