@@ -54,7 +54,7 @@ const I18N = {
     kpi_mob_month: 'إجمالي داتا الموبايل (الشهر)',
     kpi_top_user: 'أكثر موبايل استهلاكاً',
     lb_title: '🏆 ترتيب أكثر الموبايلات استهلاكاً للإنترنت',
-    lbs_mw: 'Wi-Fi الشهر', lbs_tw: 'Wi-Fi اليوم', lbs_mm: 'داتا الشهر', lbs_all: 'الإجمالي',
+    lbs_mw: 'Wi-Fi الشهر', lbs_tw: 'Wi-Fi اليوم', lbs_cfg: '🔒 شحنة الكونفيج', lbs_dir: '🌐 شحنة العادي', lbs_mm: 'داتا الشهر', lbs_all: 'الإجمالي',
     chart_7d_all: 'استهلاك كل الموبايلات خلال آخر 7 أيام',
     wifi_pair_title: '📶 الربط اللاسلكي عبر Wi-Fi / LAN المنزل (تلقائي)',
     wifi_pair_desc: 'الموبايل والكمبيوتر لازم يكونوا على نفس الراوتر (2.4 GHz أو 5 GHz أو كابل LAN). الموبايل هيلقط الكمبيوتر تلقائياً بدون كتابة IP!',
@@ -776,9 +776,18 @@ function renderOverview() {
     document.getElementById('kTopUserSub').textContent = lang==='en'?'Link phones to see leader':'اربط الموبايلات لعرض الترتيب';
   }
 
-  // Leaderboard
+  // Leaderboard (reuses Dual Package usage calculations for exact recharge-cycle rankings!)
+  const pkCfg = (state.packages && state.packages.config) || { enabled: true, start_date: localTodayStr(), duration_days: 30, quota_gb: 200 };
+  const pkDir = (state.packages && state.packages.direct) || { enabled: true, start_date: localTodayStr(), duration_days: 30, quota_gb: 250 };
+  const uCfgMap = {};
+  const uDirMap = {};
+  for (const row of computePackageUsage(devs, pkCfg, 'config').perDevice) uCfgMap[row.device_id] = row.bytes;
+  for (const row of computePackageUsage(devs, pkDir, 'direct').perDevice) uDirMap[row.device_id] = row.bytes;
+
   const metricOf = d => {
     if (lbSort === 'today_wifi') return todayWifiOf(d);
+    if (lbSort === 'pkg_config') return uCfgMap[d.device_id] || 0;
+    if (lbSort === 'pkg_direct') return uDirMap[d.device_id] || 0;
     if (lbSort === 'month_mob') return d.network?.month?.mob_total || 0;
     if (lbSort === 'month_all') return d.network?.month?.grand_total || 0;
     return d.network?.month?.wifi_total || 0;
