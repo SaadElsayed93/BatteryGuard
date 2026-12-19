@@ -80,6 +80,8 @@ class HubServer {
     this.onEvent = onEvent || (() => {});
     this.httpServer = null;
     this.udpServer = null;
+    this._reconnectTimer = null;
+    this._lastIpSig = '';
   }
 
   start() {
@@ -202,6 +204,41 @@ class HubServer {
     } catch (e) {
       console.warn('Could not bind UDP discovery socket:', e.message);
     }
+
+    // 3. Automatic Wake-Up & IP-Change Reconnect Loop (zero manual re-pairing ever!)
+    this._lastIpSig = this._currentIpSignature();
+    setTimeout(() => this.wakeStalePhones(true), 3000);
+    this._reconnectTimer = setInterval(() => {
+      const sig = this._currentIpSignature();
+      const ipChanged = sig && sig !== this._lastIpSig;
+      if (ipChanged) {
+        console.log('Local IP changed -> auto-waking all paired phones:', sig);
+        this._lastIpSig = sig;
+      }
+      this.wakeStalePhones(ipChanged);
+    }, 30000);
+  }
+
+  _currentIpSignature() {
+    return getLocalLanIps()
+      .filter(x => !x.virtual)
+      .map(x => `${x.name}:${x.ip}`)
+      .sort()
+      .join('|');
+  }
+
+  wakeStalePhones(forceAll = false) {
+    try {
+      const st = this.store.getState();
+      const now = Date.now();
+      const staleMs = 3 * 60 * 1000; // 3 minutes
+      for (const dev of Object.values(st.devices || {})) {
+        if (!dev || dev.is_pc || !dev.token) continue;
+        if (forceAll || (now - (dev.last_seen || 0)) > staleMs) {
+          this.pushUdpToDevice(dev, { type: 'SYNC_NOW' });
+        }
+      }
+    } catch (_) {}
   }
 
   _handlePair(body, res) {
@@ -329,6 +366,10 @@ class HubServer {
   }
 
   stop() {
+    if (this._reconnectTimer) {
+      clearInterval(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
     if (this.httpServer) try { this.httpServer.close(); } catch (_) {}
     if (this.udpServer) try { this.udpServer.close(); } catch (_) {}
   }
