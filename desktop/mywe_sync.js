@@ -1,6 +1,6 @@
 const { BrowserWindow } = require('electron');
 
-const MYWE_URL = 'https://my.te.eg';
+const MYWE_URL = 'https://my.te.eg/echannel/#/overview';
 
 // Read-only DOM parser executed inside the visible My WE Usage page
 // Extracts PS (Config) and Main/Basic (Direct) remaining GB + renewal dates
@@ -88,8 +88,21 @@ const EXTRACT_SCRIPT = `
     }
   }
 
-  // Fallback: if neither separated card found, check if we're on the Home page (combined total)
-  if (psRem === null && directRem === null) {
+  // Also scan for Renewal Date blocks (e.g. on My Plan / Subscriptions / Overview renewal cards)
+  for (const el of els) {
+    const t = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+    if (!t || t.length < 10 || t.length > 350) continue;
+    if (!/(renew|expir|تجديد|انتهاء|تنتهي|ينتهي|valid)/i.test(t)) continue;
+    const dt = extractDateFromBlock(t);
+    if (!dt) continue;
+    const isPs = PS_RE.test(t);
+    const isMain = MAIN_RE.test(t);
+    if (isPs && !isMain && !psDate) psDate = dt;
+    else if ((isMain || !isPs) && !directDate) directDate = dt;
+  }
+
+  // Fallback: if neither separated card nor date found, check if we're on another page
+  if (psRem === null && directRem === null && !psDate && !directDate) {
     const totMatch = text.match(/([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا|جيجابايت)/i);
     return {
       ok: false,
@@ -232,7 +245,13 @@ class MyWeSync {
         mywe_renewal_date: res.direct_renewal_date || dir.mywe_renewal_date || null,
         mywe_history: appendHistory(dir.mywe_history, res.direct_remaining_gb)
       };
+    } else if (res.direct_renewal_date) {
+      const dir = (st.packages && st.packages.direct) || { duration_days: 30, start_date: today };
+      const dur = Number(dir.duration_days) || 30;
+      const newStart = subDays(res.direct_renewal_date, dur);
+      if (newStart) patch.direct = { start_date: newStart, mywe_renewal_date: res.direct_renewal_date };
     }
+
     if (res.ps_remaining_gb != null && !isNaN(res.ps_remaining_gb)) {
       const cfg = (st.packages && st.packages.config) || { quota_gb: 150, duration_days: 30, start_date: today };
       const dur = Number(cfg.duration_days) || 30;
@@ -249,6 +268,11 @@ class MyWeSync {
         mywe_renewal_date: res.ps_renewal_date || cfg.mywe_renewal_date || null,
         mywe_history: appendHistory(cfg.mywe_history, res.ps_remaining_gb)
       };
+    } else if (res.ps_renewal_date) {
+      const cfg = (st.packages && st.packages.config) || { duration_days: 30, start_date: today };
+      const dur = Number(cfg.duration_days) || 30;
+      const newStart = subDays(res.ps_renewal_date, dur);
+      if (newStart) patch.config = { start_date: newStart, mywe_renewal_date: res.ps_renewal_date };
     }
 
     if (Object.keys(patch).length) {
