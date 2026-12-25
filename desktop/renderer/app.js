@@ -466,20 +466,29 @@ function computePackageUsage(devs, pkg, kind) {
   const pct = Math.min(100, (totalUsed * 100) / quotaBytes);
   const avgDaily = totalUsed / elapsedDays;
 
-  // Smart Forecast: use recent 7-day active burn rate if available, else overall avgDaily
-  const dayTotals = {};
-  for (const d of devs) {
-    for (const [dk, row] of Object.entries(d.daily_ledger || {})) {
-      if (dk < start || dk > today) continue;
-      const b = kind === 'config' ? (row.vpn || 0) : (pkg.include_vpn ? (row.wifi || 0) : (row.direct || 0));
-      if (b > 0) dayTotals[dk] = (dayTotals[dk] || 0) + b;
+  // Smart ISP-first Forecast (includes guests & unlinked devices on the router!)
+  // Priority 1: Real My WE balance drop rate across >= 12 hours of snapshots
+  // Priority 2: Overall ISP-calibrated daily average (totalUsed / elapsedDays, which already includes all guests!)
+  let ispDaily = avgDaily;
+  const hist = Array.isArray(pkg.mywe_history) ? pkg.mywe_history : [];
+  if (hist.length >= 2) {
+    const newest = hist[hist.length - 1];
+    // Find an older reading at least 12 hours earlier (preferring up to 7 days back)
+    let older = null;
+    for (let i = hist.length - 2; i >= 0; i--) {
+      const spanHrs = (newest.ts - hist[i].ts) / 3600000;
+      if (spanHrs >= 12 && hist[i].rem_gb >= newest.rem_gb) {
+        older = hist[i];
+        if (spanHrs >= 24 * 3) break;
+      }
+    }
+    if (older) {
+      const spanDays = Math.max(0.5, (newest.ts - older.ts) / 86400000);
+      const droppedBytes = Math.max(0, (older.rem_gb - newest.rem_gb) * 1073741824);
+      if (droppedBytes > 1048576) ispDaily = droppedBytes / spanDays;
     }
   }
-  const recentDayVals = Object.keys(dayTotals).sort().slice(-7).map(k => dayTotals[k]);
-  const recentDaily = recentDayVals.length >= 2
-    ? (recentDayVals.reduce((a, b) => a + b, 0) / recentDayVals.length)
-    : avgDaily;
-  const burnRate = recentDaily > 1048576 ? recentDaily : avgDaily;
+  const burnRate = ispDaily > 1048576 ? ispDaily : avgDaily;
   const estDaysLeft = burnRate > 1048576 ? Math.floor(remaining / burnRate) : daysLeft;
   const estEndDate = addDaysStr(today, estDaysLeft);
   const safeDaily = remaining / Math.max(1, daysLeft);
@@ -489,7 +498,7 @@ function computePackageUsage(devs, pkg, kind) {
   return {
     start, endDate, elapsedDays, daysLeft,
     quotaBytes, initBytes, trackedBytes, totalUsed, remaining, pct,
-    avgDaily, recentDaily: burnRate, estDaysLeft, estEndDate, safeDaily, projectedLeft, willRunOutEarly,
+    avgDaily: burnRate, recentDaily: burnRate, estDaysLeft, estEndDate, safeDaily, projectedLeft, willRunOutEarly,
     perDevice
   };
 }

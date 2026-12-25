@@ -187,27 +187,58 @@ class MyWeSync {
       return sum;
     };
 
+    const subDays = (isoDate, days) => {
+      try {
+        const [y, m, d] = isoDate.split('-').map(Number);
+        const dt = new Date(y, m - 1, d);
+        dt.setDate(dt.getDate() - days);
+        return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      } catch (_) { return null; }
+    };
+
+    const appendHistory = (prevArr, remGb) => {
+      const list = Array.isArray(prevArr) ? [...prevArr] : [];
+      const now = Date.now();
+      const last = list[list.length - 1];
+      if (!last || (now - last.ts) > 30 * 60 * 1000 || Math.abs(last.rem_gb - remGb) >= 0.05) {
+        list.push({ ts: now, day: today, rem_gb: remGb });
+      }
+      return list.slice(-30);
+    };
+
     const patch = {};
     if (res.direct_remaining_gb != null && !isNaN(res.direct_remaining_gb)) {
-      const dir = (st.packages && st.packages.direct) || { quota_gb: 150, start_date: today };
-      const trackedGb = calcTrackedBytes(dir, 'direct') / 1073741824;
+      const dir = (st.packages && st.packages.direct) || { quota_gb: 150, duration_days: 30, start_date: today };
+      const dur = Number(dir.duration_days) || 30;
+      const newStart = res.direct_renewal_date ? (subDays(res.direct_renewal_date, dur) || dir.start_date) : dir.start_date;
+      const dirForCalc = { ...dir, start_date: newStart };
+      const trackedGb = calcTrackedBytes(dirForCalc, 'direct') / 1073741824;
       const quotaGb = Number(dir.quota_gb) || 150;
       const initGb = Number((quotaGb - res.direct_remaining_gb - trackedGb).toFixed(4));
       patch.direct = {
+        start_date: newStart,
         initial_used_gb: initGb,
         calibrated_at: Date.now(),
-        mywe_last_rem_gb: res.direct_remaining_gb
+        mywe_last_rem_gb: res.direct_remaining_gb,
+        mywe_renewal_date: res.direct_renewal_date || dir.mywe_renewal_date || null,
+        mywe_history: appendHistory(dir.mywe_history, res.direct_remaining_gb)
       };
     }
     if (res.ps_remaining_gb != null && !isNaN(res.ps_remaining_gb)) {
-      const cfg = (st.packages && st.packages.config) || { quota_gb: 150, start_date: today };
-      const trackedGb = calcTrackedBytes(cfg, 'config') / 1073741824;
+      const cfg = (st.packages && st.packages.config) || { quota_gb: 150, duration_days: 30, start_date: today };
+      const dur = Number(cfg.duration_days) || 30;
+      const newStart = res.ps_renewal_date ? (subDays(res.ps_renewal_date, dur) || cfg.start_date) : cfg.start_date;
+      const cfgForCalc = { ...cfg, start_date: newStart };
+      const trackedGb = calcTrackedBytes(cfgForCalc, 'config') / 1073741824;
       const quotaGb = Number(cfg.quota_gb) || 150;
       const initGb = Number((quotaGb - res.ps_remaining_gb - trackedGb).toFixed(4));
       patch.config = {
+        start_date: newStart,
         initial_used_gb: initGb,
         calibrated_at: Date.now(),
-        mywe_last_rem_gb: res.ps_remaining_gb
+        mywe_last_rem_gb: res.ps_remaining_gb,
+        mywe_renewal_date: res.ps_renewal_date || cfg.mywe_renewal_date || null,
+        mywe_history: appendHistory(cfg.mywe_history, res.ps_remaining_gb)
       };
     }
 
