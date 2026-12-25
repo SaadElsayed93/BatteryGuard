@@ -244,8 +244,13 @@ public class LanSyncManager {
                             conn.setConnectTimeout(600);
                             conn.setReadTimeout(800);
                             if (conn.getResponseCode() == 200) {
-                                String body = readStream(conn.getInputStream());
-                                JSONObject obj = new JSONObject(body);
+                                java.io.BufferedReader br = new java.io.BufferedReader(
+                                        new java.io.InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                                StringBuilder sb = new StringBuilder();
+                                String line;
+                                while ((line = br.readLine()) != null) sb.append(line);
+                                br.close();
+                                JSONObject obj = new JSONObject(sb.toString());
                                 if (obj.optBoolean("ok", false)) {
                                     String key = ip + ":47830";
                                     synchronized (found) {
