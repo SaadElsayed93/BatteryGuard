@@ -386,7 +386,8 @@ class MyWeSync {
         const creds = this._getDecryptedCredentials();
         if (creds) {
           const loginScript = `
-            (() => {
+            (async () => {
+              const sleep = ms => new Promise(r => setTimeout(r, ms));
               const txt = (document.body && document.body.innerText) || '';
               if (/captcha|recaptcha|verify you are human|تحقق/i.test(txt) || document.querySelector('iframe[src*="recaptcha"], .g-recaptcha')) {
                 return { status: 'CAPTCHA_REQUIRED' };
@@ -396,13 +397,39 @@ class MyWeSync {
               if (!pwdEl || !numEl) return { status: 'NO_FORM' };
               const setVal = (el, v) => {
                 el.focus();
-                el.value = v;
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+                if (setter) setter.call(el, v); else el.value = v;
                 el.dispatchEvent(new Event('input', { bubbles: true }));
                 el.dispatchEvent(new Event('change', { bubbles: true }));
+                el.dispatchEvent(new Event('blur', { bubbles: true }));
               };
               setVal(numEl, ${JSON.stringify(creds.serviceNumber)});
+              await sleep(700);
+
+              // Select Service Type = Internet / إنترنت (supports native <select> AND custom Angular/Ant dropdowns!)
+              const sel = document.querySelector('select');
+              if (sel) {
+                const opt = Array.from(sel.options).find(o => /internet|إنترنت|انترنت|broadband/i.test(o.text || o.value));
+                if (opt) {
+                  sel.value = opt.value;
+                  sel.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+              } else {
+                const dd = Array.from(document.querySelectorAll('div, span, button, input, .ant-select, .mat-select, [role="combobox"]'))
+                  .find(el => /select type|اختر النوع|نوع الخدمة/i.test((el.textContent || el.placeholder || '').trim()) && (el.textContent || '').length < 40);
+                if (dd) {
+                  dd.click();
+                  await sleep(450);
+                  const opt = Array.from(document.querySelectorAll('li, div, span, mat-option, [role="option"]'))
+                    .find(el => /^(home\\s*)?internet$|^إنترنت$|^انترنت$/i.test((el.textContent || '').trim()));
+                  if (opt) opt.click();
+                }
+              }
+              await sleep(400);
               setVal(pwdEl, ${JSON.stringify(creds.password)});
-              const btn = document.querySelector('button[type="submit"], button.login-btn, button');
+              await sleep(400);
+              const btn = Array.from(document.querySelectorAll('button')).find(b => /login|sign in|دخول/i.test((b.textContent || '').trim()) && !b.disabled)
+                || document.querySelector('button[type="submit"]');
               if (btn) btn.click();
               return { status: 'SUBMITTED' };
             })()
