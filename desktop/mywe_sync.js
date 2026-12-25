@@ -1,4 +1,4 @@
-const { BrowserWindow } = require('electron');
+const { BrowserWindow, safeStorage, Notification } = require('electron');
 
 const MYWE_URL = 'https://my.te.eg/echannel/#/overview';
 
@@ -32,12 +32,9 @@ const EXTRACT_SCRIPT = `
   blocks.sort((a, b) => a.length - b.length);
 
   function extractGbFromBlock(blk) {
-    // Prefer "75.29 GB / 150 GB" (My WE Usage bar format: Remaining / Total!)
-    let m = blk.match(/([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا)?\\s*(?:\\/|من|of)\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا|جيجابايت)/i);
-    if (m) return parseFloat(m[1]);
-    m = blk.match(/(?:remaining|left|المتبقي|المتبقية|باقي)[^0-9]{0,25}([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا|جيجابايت)?/i);
-    if (m) return parseFloat(m[1]);
-    m = blk.match(/([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا|جيجابايت)\\s*(?:remaining|left|متبقي|متبقية)/i);
+    // STRICTLY require My WE Usage bar format: "75.29 GB / 150 GB" or "142.2 GB / 150 GB"
+    // This prevents Plan Name "(150GB)" or "PS-150 GB" or "26 Remaining Days" from ever being misread as remaining GB!
+    let m = blk.match(/([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا|جيجابايت)?\\s*(?:\\/|من|of)\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا|جيجابايت)/i);
     if (m) return parseFloat(m[1]);
     return null;
   }
@@ -294,12 +291,79 @@ class MyWeSync {
     }
   }
 
-  async tryBackgroundAutoSync() {
+  saveCredentials(serviceNumber, password) {
+    const num = String(serviceNumber || '').trim();
+    const pwd = String(password || '');
+    if (!num || !pwd) {
+      this.store.updateHubSettings({ mywe_service_num: '', mywe_pwd_enc: '', mywe_has_creds: false });
+      this.onUpdated();
+      return { ok: true, cleared: true };
+    }
+    let enc = '';
+    try {
+      if (safeStorage && safeStorage.isEncryptionAvailable()) {
+        enc = safeStorage.encryptString(pwd).toString('base64');
+      } else {
+        enc = 'b64:' + Buffer.from(pwd, 'utf8').toString('base64');
+      }
+    } catch (_) {
+      return { ok: false, error: 'ENCRYPTION_FAILED' };
+    }
+    this.store.updateHubSettings({ mywe_service_num: num, mywe_pwd_enc: enc, mywe_has_creds: true });
+    this.onUpdated();
+    return { ok: true };
+  }
+
+  _getDecryptedCredentials() {
+    const hub = (this.store.getState() && this.store.getState().hub) || {};
+    if (!hub.mywe_service_num || !hub.mywe_pwd_enc) return null;
+    try {
+      const raw = String(hub.mywe_pwd_enc);
+      let pwd = '';
+      if (raw.startsWith('b64:')) {
+        pwd = Buffer.from(raw.slice(4), 'base64').toString('utf8');
+      } else if (safeStorage && safeStorage.isEncryptionAvailable()) {
+        pwd = safeStorage.decryptString(Buffer.from(raw, 'base64'));
+      }
+      if (!pwd) return null;
+      return { serviceNumber: hub.mywe_service_num, password: pwd };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  _notifyFailure(reason) {
+    const title = '⚠ توقفت مزامنة My WE';
+    const body = reason === 'CAPTCHA_REQUIRED'
+      ? 'My WE طلب تأكيد (CAPTCHA) — افتح نافذة My WE في BatteryGuard لتسجيل الدخول.'
+      : 'انتهت جلسة My WE أو تعذر السحب — اضغط "فتح My WE" في BatteryGuard لتحديث الرصيد.';
+    try {
+      const st = this.store.getState();
+      if (!Array.isArray(st.alerts)) st.alerts = [];
+      st.alerts.unshift({
+        id: 'mywe-' + Date.now(),
+        ts: Date.now(),
+        device_id: 'mywe',
+        level: 'warn',
+        title,
+        body
+      });
+      if (st.alerts.length > 100) st.alerts = st.alerts.slice(0, 100);
+      this.store._save();
+    } catch (_) {}
+    try {
+      if (Notification.isSupported()) {
+        new Notification({ title, body }).show();
+      }
+    } catch (_) {}
+  }
+
+  async tryBackgroundAutoSync(forceNow = false) {
     const st = this.store.getState();
-    if (!st.hub || !st.hub.mywe_auto_sync) return;
-    const lastSync = st.hub.mywe_last_sync || 0;
-    if (Date.now() - lastSync < 20 * 3600 * 1000) return; // at most once per ~20h
-    const targetUrl = st.hub.mywe_last_url || MYWE_URL;
+    if (!forceNow && (!st.hub || !st.hub.mywe_auto_sync)) return { ok: false, skipped: true };
+    const lastSync = (st.hub && st.hub.mywe_last_sync) || 0;
+    if (!forceNow && Date.now() - lastSync < 20 * 3600 * 1000) return { ok: false, skipped: true };
+    const targetUrl = (st.hub && st.hub.mywe_last_url) || MYWE_URL;
 
     let bgWin = null;
     try {
@@ -315,16 +379,63 @@ class MyWeSync {
       });
       await bgWin.loadURL(targetUrl);
       await new Promise(r => setTimeout(r, 6000));
-      const res = await bgWin.webContents.executeJavaScript(EXTRACT_SCRIPT, true);
+      let res = await bgWin.webContents.executeJavaScript(EXTRACT_SCRIPT, true);
+
+      // If login required and user saved local encrypted credentials, attempt clean form fill (NEVER bypass CAPTCHA!)
+      if (res && res.reason === 'LOGIN_REQUIRED') {
+        const creds = this._getDecryptedCredentials();
+        if (creds) {
+          const loginScript = `
+            (() => {
+              const txt = (document.body && document.body.innerText) || '';
+              if (/captcha|recaptcha|verify you are human|تحقق/i.test(txt) || document.querySelector('iframe[src*="recaptcha"], .g-recaptcha')) {
+                return { status: 'CAPTCHA_REQUIRED' };
+              }
+              const pwdEl = document.querySelector('input[type="password"]');
+              const numEl = document.querySelector('input[type="text"], input[type="tel"], input[name*="login"], input[name*="service"]');
+              if (!pwdEl || !numEl) return { status: 'NO_FORM' };
+              const setVal = (el, v) => {
+                el.focus();
+                el.value = v;
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+              };
+              setVal(numEl, ${JSON.stringify(creds.serviceNumber)});
+              setVal(pwdEl, ${JSON.stringify(creds.password)});
+              const btn = document.querySelector('button[type="submit"], button.login-btn, button');
+              if (btn) btn.click();
+              return { status: 'SUBMITTED' };
+            })()
+          `;
+          const lres = await bgWin.webContents.executeJavaScript(loginScript, true);
+          if (lres && lres.status === 'CAPTCHA_REQUIRED') {
+            this.store.updateHubSettings({ mywe_last_status: 'CAPTCHA_REQUIRED' });
+            this._notifyFailure('CAPTCHA_REQUIRED');
+            this.onUpdated();
+            return { ok: false, reason: 'CAPTCHA_REQUIRED' };
+          }
+          if (lres && lres.status === 'SUBMITTED') {
+            await new Promise(r => setTimeout(r, 7000));
+            res = await bgWin.webContents.executeJavaScript(EXTRACT_SCRIPT, true);
+          }
+        }
+      }
+
       if (res && res.ok) {
         this._applyExtracted(res);
+        return res;
       } else {
-        this.store.updateHubSettings({
-          mywe_last_status: (res && res.reason) || 'LOGIN_REQUIRED'
-        });
+        const reason = (res && res.reason) || 'LOGIN_REQUIRED';
+        this.store.updateHubSettings({ mywe_last_status: reason });
+        this._notifyFailure(reason);
         this.onUpdated();
+        return { ok: false, reason };
       }
-    } catch (_) {
+    } catch (e) {
+      this.store.updateHubSettings({ mywe_last_status: 'ERROR' });
+      this._notifyFailure('ERROR');
+      this.onUpdated();
+      return { ok: false, reason: e.message };
     } finally {
       if (bgWin && !bgWin.isDestroyed()) {
         try { bgWin.close(); } catch (_) {}

@@ -673,14 +673,26 @@ function renderDualPackages(devs) {
           <input type="checkbox" ${hubCfg.mywe_auto_sync ? 'checked' : ''} onchange="toggleMyWeAutoSync(this.checked)">
           ${lang==='en'?'Daily Auto-Sync':'تحديث يومي تلقائي'}
         </label>
+        <button class="btn sm" onclick="toggleMyWeCreds()">🔑 ${hubCfg.mywe_has_creds ? (lang==='en'?'Saved ✓':'بيانات محفوظة ✓') : (lang==='en'?'Auto-Login':'دخول تلقائي')}</button>
         <button class="btn sm blue" onclick="openMyWe()">🌐 ${lang==='en'?'Open My WE':'فتح My WE'}</button>
         <button class="btn sm primary" onclick="extractMyWe()">📥 ${lang==='en'?'Pull Main & PS Now':'سحب رصيد العادي و PS الآن'}</button>
+      </div>
+    </div>
+    <div id="myWeCredsBox" style="display:none;margin-bottom:12px;padding:11px 13px;border-radius:11px;background:var(--card2);border:1px solid var(--border);">
+      <div style="font-size:12px;font-weight:800;margin-bottom:7px;color:var(--accent-txt);">
+        🔐 ${lang==='en'?'Local Encrypted My WE Auto-Login (Windows DPAPI — Stays 100% on your PC)':'حفظ بيانات دخول My WE (مشفّرة بتشفير ويندوز DPAPI على جهازك فقط)'}
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr auto auto;gap:8px;align-items:center;">
+        <input type="text" id="myweNumIn" value="${esc(hubCfg.mywe_service_num || '')}" placeholder="${lang==='en'?'Service Number (e.g. 0553484885)':'رقم الخدمة (مثلاً 0553484885)'}">
+        <input type="password" id="mywePwdIn" placeholder="${hubCfg.mywe_has_creds ? '•••••••• (محفوظ)' : (lang==='en'?'My WE Password':'كلمة مرور My WE')}">
+        <button class="btn sm primary" onclick="saveMyWeCreds()">${lang==='en'?'Save Encrypted ✓':'حفظ مشفّر ✓'}</button>
+        <button class="btn sm" onclick="bgSyncMyWeNow()">🔄 ${lang==='en'?'Test Auto-Sync':'تجربة السحب'}</button>
       </div>
     </div>`;
 
   const bodyEl = document.getElementById('dualPackagesBody');
   const activeId = document.activeElement && document.activeElement.id;
-  if (bodyEl && activeId !== 'calRem_direct' && activeId !== 'calRem_config') {
+  if (bodyEl && activeId !== 'calRem_direct' && activeId !== 'calRem_config' && activeId !== 'myweNumIn' && activeId !== 'mywePwdIn') {
     bodyEl.innerHTML = myWeBar + summaryStrip + `<div class="grid2" style="margin-bottom:0;">
       ${renderOne('direct', dir, uDir, '#38BDF8', lang==='en'?'🌐 Direct Internet Package':'🌐 باقة النت العادي', dir.include_vpn ? (lang==='en'?'All Wi-Fi':'كل الـ Wi-Fi') : (lang==='en'?'Direct Only':'عادي فقط'))}
       ${renderOne('config', cfg, uCfg, '#A78BFA', lang==='en'?'🔒 Config / VPN Package (PS)':'🔒 باقة الكونفيج (PS / Karing)', 'PS / VPN')}
@@ -718,6 +730,36 @@ async function toggleMyWeAutoSync(enabled) {
   toast(enabled
     ? (lang === 'en' ? 'Daily My WE auto-sync enabled ✓' : 'تم تفعيل التحديث اليومي التلقائي من My WE ✓')
     : (lang === 'en' ? 'Daily My WE auto-sync disabled' : 'تم إيقاف التحديث اليومي التلقائي من My WE'));
+}
+
+function toggleMyWeCreds() {
+  const b = document.getElementById('myWeCredsBox');
+  if (b) b.style.display = b.style.display === 'none' ? 'block' : 'none';
+}
+
+async function saveMyWeCreds() {
+  const num = (document.getElementById('myweNumIn')?.value || '').trim();
+  const pwd = document.getElementById('mywePwdIn')?.value || '';
+  const r = await bgHub.myWeSaveCreds(num, pwd);
+  if (r && r.ok) {
+    toast(r.cleared
+      ? (lang === 'en' ? 'Saved credentials cleared' : 'تم مسح بيانات الدخول المحفوظة')
+      : (lang === 'en' ? 'Credentials encrypted & saved locally ✓' : 'تم حفظ بيانات My WE مشفّرة محلياً على جهازك ✓'));
+    const b = document.getElementById('myWeCredsBox');
+    if (b) b.style.display = 'none';
+  }
+}
+
+async function bgSyncMyWeNow() {
+  toast(lang === 'en' ? 'Running background My WE sync...' : 'جاري تجربة السحب التلقائي من My WE...');
+  const r = await bgHub.myWeSyncNow();
+  if (r && r.ok) {
+    toast(lang === 'en' ? 'Background My WE sync succeeded ✓' : 'نجح السحب التلقائي من My WE ✓');
+  } else {
+    toast((r && r.reason === 'CAPTCHA_REQUIRED')
+      ? (lang === 'en' ? 'CAPTCHA required — click Open My WE' : 'My WE طلب CAPTCHA — اضغط "فتح My WE" لتسجيل الدخول')
+      : (lang === 'en' ? 'Sync failed — check My WE login' : 'تعذر السحب — اضغط "فتح My WE" للتأكد من الجلسة'));
+  }
 }
 
 /* ===== VIEW 1: OVERVIEW ===== */

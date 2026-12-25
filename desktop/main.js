@@ -378,3 +378,13 @@ ipcMain.handle('mywe-extract', async () => {
   pushStateToRenderer();
   return res;
 });
+
+ipcMain.handle('mywe-save-creds', (_, { serviceNumber, password }) => {
+  if (!myWeSync) return { ok: false };
+  return myWeSync.saveCredentials(serviceNumber, password);
+});
+
+ipcMain.handle('mywe-sync-now', async () => {
+  if (!myWeSync) return { ok: false };
+  return await myWeSync.tryBackgroundAutoSync(true);
+});

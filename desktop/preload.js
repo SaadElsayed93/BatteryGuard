@@ -25,5 +25,7 @@ contextBridge.exposeInMainWorld('bgHub', {
   pcProbeStop: () => ipcRenderer.invoke('pc-probe-stop'),
   pcProbeAutoStart: (enable) => ipcRenderer.invoke('pc-probe-autostart', enable),
   myWeOpen: () => ipcRenderer.invoke('mywe-open'),
-  myWeExtract: () => ipcRenderer.invoke('mywe-extract')
+  myWeExtract: () => ipcRenderer.invoke('mywe-extract'),
+  myWeSaveCreds: (serviceNumber, password) => ipcRenderer.invoke('mywe-save-creds', { serviceNumber, password }),
+  myWeSyncNow: () => ipcRenderer.invoke('mywe-sync-now')
 });
