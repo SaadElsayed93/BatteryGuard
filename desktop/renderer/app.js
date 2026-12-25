@@ -255,6 +255,9 @@ function renderDynamicVersionTexts() {
 
 function renderAll() {
   if (!state) return;
+  if (state.app_version) {
+    document.title = `BatteryGuard Desktop Hub v${state.app_version}`;
+  }
   renderDynamicVersionTexts();
   const hub = state.hub || {};
   const ips = state.lan_ips || [];
