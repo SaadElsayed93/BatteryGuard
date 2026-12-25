@@ -100,7 +100,7 @@ public class BatteryMonitorService extends Service {
                         } else if ("SYNC_NOW".equals(type)) {
                             String lanUrl = obj.optString("lan_url", "");
                             if (!lanUrl.isEmpty() && LanSyncManager.isAllowedLocalHost(lanUrl)) {
-                                sp.edit().putString("hub_url", lanUrl).apply();
+                                sp.edit().putString("sync_server_url", lanUrl).apply();
                             }
                             triggerBackgroundLanSync(true);
                         } else if ("APP_UPDATE".equals(type)) {

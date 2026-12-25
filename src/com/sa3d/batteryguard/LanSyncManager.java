@@ -194,7 +194,90 @@ public class LanSyncManager {
         } finally {
             if (sock != null) try { sock.close(); } catch (Exception ignored) {}
         }
+        // Fallback when UDP broadcast is blocked (e.g. Karing / V2Ray VPN is ON on the phone):
+        // Fast parallel TCP /api/ping scan on local private /24 subnet (< 2 seconds!)
+        if (found.length() == 0) {
+            scanSubnetForHubs(found, seen);
+        }
         return found;
+    }
+
+    private static void scanSubnetForHubs(final JSONArray found, final Map<String, Boolean> seen) {
+        java.util.Set<String> prefixes = new java.util.LinkedHashSet<>();
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> ifaces = java.net.NetworkInterface.getNetworkInterfaces();
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                java.net.NetworkInterface ni = ifaces.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                String nName = ni.getName() != null ? ni.getName().toLowerCase() : "";
+                if (nName.contains("tun") || nName.contains("ppp")) continue;
+                for (java.net.InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                    java.net.InetAddress addr = ia.getAddress();
+                    if (!(addr instanceof java.net.Inet4Address)) continue;
+                    String ip = addr.getHostAddress();
+                    if (ip != null && (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172."))) {
+                        int lastDot = ip.lastIndexOf('.');
+                        if (lastDot > 0) prefixes.add(ip.substring(0, lastDot + 1));
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        if (prefixes.isEmpty()) prefixes.add("192.168.1.");
+
+        final java.util.concurrent.atomic.AtomicBoolean hit = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(32);
+        try {
+            for (final String prefix : prefixes) {
+                for (int host = 1; host <= 254; host++) {
+                    final String ip = prefix + host;
+                    pool.execute(() -> {
+                        if (hit.get()) return;
+                        java.net.Socket s = null;
+                        try {
+                            s = new java.net.Socket();
+                            s.connect(new java.net.InetSocketAddress(ip, 47830), 220);
+                            s.close();
+                            s = null;
+                            // Port 47830 is open! Verify it is BatteryGuard Desktop Hub via /api/ping
+                            java.net.HttpURLConnection conn = (java.net.HttpURLConnection)
+                                    new java.net.URL("http://" + ip + ":47830/api/ping").openConnection();
+                            conn.setConnectTimeout(600);
+                            conn.setReadTimeout(800);
+                            if (conn.getResponseCode() == 200) {
+                                String body = readStream(conn.getInputStream());
+                                JSONObject obj = new JSONObject(body);
+                                if (obj.optBoolean("ok", false)) {
+                                    String key = ip + ":47830";
+                                    synchronized (found) {
+                                        if (!seen.containsKey(key)) {
+                                            seen.put(key, true);
+                                            JSONObject item = new JSONObject();
+                                            item.put("hub_id", obj.optString("hub_id", ""));
+                                            item.put("name", obj.optString("hub_name", "BatteryGuard Desktop Hub"));
+                                            item.put("ip", ip);
+                                            item.put("port", 47830);
+                                            item.put("url", "http://" + ip + ":47830");
+                                            item.put("auto_link", obj.optBoolean("auto_link", false));
+                                            found.put(item);
+                                            hit.set(true);
+                                        }
+                                    }
+                                }
+                            }
+                            conn.disconnect();
+                        } catch (Exception ignored) {
+                        } finally {
+                            if (s != null) try { s.close(); } catch (Exception ignored) {}
+                        }
+                    });
+                }
+            }
+            pool.shutdown();
+            pool.awaitTermination(2600, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (Exception ignored) {
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     public static JSONObject autoLinkWithHub(Context ctx, String rawServerUrl, String alias, String owner) {
