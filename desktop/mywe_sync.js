@@ -14,37 +14,35 @@ const EXTRACT_SCRIPT = `
   const isLogin = /login|sign in|تسجيل الدخول|كلمة المرور|رقم الخدمة/i.test(text) && !/remaining|المتبقي|المتبقية|استهلاك|usage|gb|جيجا/i.test(text);
   if (isLogin) return { ok: false, reason: 'LOGIN_REQUIRED', url };
 
-  // Split visible text into blocks/cards by scanning DOM elements that look like package cards
+  // Read the big summary circle: "217.49 Remaining"
+  let circleRemaining = null;
+  const cm = text.match(/([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا)?\\s*(?:\\n|\\s)+(?:remaining|المتبقي|المتبقية)/i);
+  if (cm) circleRemaining = parseFloat(cm[1]);
+
+  // Scan ALL blocks (including hidden carousel slides via textContent)
   const blocks = [];
   const els = document.querySelectorAll('div, section, article, li, mat-card, .card');
   for (const el of els) {
-    const t = (el.innerText || '').trim();
-    if (!t || t.length < 15 || t.length > 700) continue;
-    if (/(gb|جيجا|جيجابايت)/i.test(t) && /(ps|playstation|gaming|بلايستيشن|الأساسية|الاساسية|super|mega|space|ultra|we space|الإنترنت المنزلي|الانترنت المنزلي|main|basic)/i.test(t)) {
+    const t = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+    if (!t || t.length < 10 || t.length > 400) continue;
+    if (/(gb|جيجا|جيجابايت)/i.test(t) && /(ps|playstation|gaming|بلايستيشن|الأساسية|الاساسية|super|mega|space|ultra|main\\s*quota|basic)/i.test(t)) {
       blocks.push(t);
     }
   }
-  // Prefer smaller, more specific card blocks first
   blocks.sort((a, b) => a.length - b.length);
 
   function extractGbFromBlock(blk) {
-    // Look for explicit "Remaining / المتبقي: X.XX GB" first
-    let m = blk.match(/(?:remaining|left|المتبقي|المتبقية|باقي)[^0-9]{0,25}([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا|جيجابايت)?/i);
+    // Prefer "75.29 GB / 150 GB" (My WE Usage bar format: Remaining / Total!)
+    let m = blk.match(/([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا)?\\s*(?:\\/|من|of)\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا|جيجابايت)/i);
     if (m) return parseFloat(m[1]);
-    // Or "X.XX GB remaining / متبقي"
+    m = blk.match(/(?:remaining|left|المتبقي|المتبقية|باقي)[^0-9]{0,25}([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا|جيجابايت)?/i);
+    if (m) return parseFloat(m[1]);
     m = blk.match(/([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا|جيجابايت)\\s*(?:remaining|left|متبقي|متبقية)/i);
-    if (m) return parseFloat(m[1]);
-    // Or "X.XX / YYY GB" (usually remaining / total on My WE!)
-    m = blk.match(/([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا)?\\s*(?:\\/|من|of)\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا|جيجابايت)/i);
-    if (m) return parseFloat(m[1]);
-    // Fallback: first GB number in the card
-    m = blk.match(/([0-9]+(?:\\.[0-9]+)?)\\s*(?:gb|جيجا|جيجابايت)/i);
     if (m) return parseFloat(m[1]);
     return null;
   }
 
   function extractDateFromBlock(blk) {
-    // Match DD-MM-YYYY, DD/MM/YYYY, or YYYY-MM-DD
     let m = blk.match(/(\\d{4})[-\\/](\\d{1,2})[-\\/](\\d{1,2})/);
     if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
     m = blk.match(/(\\d{1,2})[-\\/](\\d{1,2})[-\\/](\\d{4})/);
@@ -56,27 +54,38 @@ const EXTRACT_SCRIPT = `
   let directRem = null, directDate = null, directRaw = '';
 
   const PS_RE = /(\\bps\\b|playstation|play\\s*station|gaming|بلاي\\s*ستيشن|ألعاب|العاب)/i;
-  const MAIN_RE = /(الباقة الأساسية|الباقه الاساسيه|الأساسية|الاساسية|we\\s*space|super|mega|ultra|max|الإنترنت المنزلي|الانترنت المنزلي|main\\s*quota|basic)/i;
+  const MAIN_RE = /(main\\s*quota|الباقة الأساسية|الباقه الاساسيه|الأساسية|الاساسية|we\\s*space|super|mega|ultra|max|الإنترنت المنزلي|الانترنت المنزلي|basic)/i;
 
   for (const blk of blocks) {
     const isPs = PS_RE.test(blk);
     const isMain = MAIN_RE.test(blk);
-    if (isPs && !isMain && psRem === null) {
+    if (isPs && !isMain) {
       const g = extractGbFromBlock(blk);
-      if (g !== null && g >= 0 && g <= 10000) {
+      // Prefer active (non-zero / largest) PS bar over old depleted 0 GB PS bars!
+      if (g !== null && g >= 0 && g <= 10000 && (psRem === null || g > psRem)) {
         psRem = g;
-        psDate = extractDateFromBlock(blk);
+        psDate = extractDateFromBlock(blk) || psDate;
         psRaw = blk.slice(0, 140);
       }
-    } else if (isMain && !isPs && directRem === null) {
+    } else if (isMain && !isPs) {
       const g = extractGbFromBlock(blk);
-      if (g !== null && g >= 0 && g <= 10000) {
+      if (g !== null && g >= 0 && g <= 10000 && (directRem === null || g > directRem)) {
         directRem = g;
-        directDate = extractDateFromBlock(blk);
+        directDate = extractDateFromBlock(blk) || directDate;
         directRaw = blk.slice(0, 140);
       }
     }
-    if (psRem !== null && directRem !== null) break;
+  }
+
+  // Smart Carousel Math Fallback:
+  // If My WE hid one slide (e.g. Slide 2 only shows Main Quota 142.2 + old PS 0 GB, while Circle = 217.49):
+  // active PS = Circle (217.49) - Main Quota (142.2) = 75.29 GB!
+  if (circleRemaining !== null && circleRemaining > 0) {
+    if (directRem !== null && (psRem === null || psRem === 0) && circleRemaining > directRem + 0.05) {
+      psRem = Number((circleRemaining - directRem).toFixed(2));
+    } else if (psRem !== null && (directRem === null || directRem === 0) && circleRemaining > psRem + 0.05) {
+      directRem = Number((circleRemaining - psRem).toFixed(2));
+    }
   }
 
   // Fallback: if neither separated card found, check if we're on the Home page (combined total)
