@@ -63,6 +63,7 @@ public class BatteryMonitorService extends Service {
     private long prevTotalBytes = -1;
     private long prevMobBytes = -1;
     private ConnectivityManager.NetworkCallback vpnCallback = null;
+    private ConnectivityManager.NetworkCallback wifiCallback = null;
     private volatile boolean pushListenerActive = false;
     private java.net.DatagramSocket pushSocket = null;
 
@@ -97,6 +98,10 @@ public class BatteryMonitorService extends Service {
                                 obj.optString("message", ""),
                                 obj.optString("id", ""));
                         } else if ("SYNC_NOW".equals(type)) {
+                            String lanUrl = obj.optString("lan_url", "");
+                            if (!lanUrl.isEmpty() && LanSyncManager.isAllowedLocalHost(lanUrl)) {
+                                sp.edit().putString("hub_url", lanUrl).apply();
+                            }
                             triggerBackgroundLanSync(true);
                         } else if ("APP_UPDATE".equals(type)) {
                             final org.json.JSONObject updObj = obj;
@@ -193,6 +198,18 @@ public class BatteryMonitorService extends Service {
                 }
             };
             cm.registerNetworkCallback(req, vpnCallback);
+
+            // Instant auto-sync whenever the phone connects to Wi-Fi!
+            NetworkRequest wifiReq = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .build();
+            wifiCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    handler.postDelayed(() -> triggerBackgroundLanSync(true), 2500);
+                }
+            };
+            cm.registerNetworkCallback(wifiReq, wifiCallback);
         } catch (Exception ignored) {}
     }
 
