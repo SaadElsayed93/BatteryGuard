@@ -308,6 +308,13 @@ class HubStore {
     if (patch.custom_apk_code !== undefined) this.data.hub.custom_apk_code = Number(patch.custom_apk_code) || 0;
     if (patch.lang === 'ar' || patch.lang === 'en') this.data.hub.lang = patch.lang;
     if (['emerald', 'sky', 'violet'].includes(patch.theme)) this.data.hub.theme = patch.theme;
+    if (typeof patch.mywe_auto_sync === 'boolean') this.data.hub.mywe_auto_sync = patch.mywe_auto_sync;
+    if (typeof patch.mywe_has_creds === 'boolean') this.data.hub.mywe_has_creds = patch.mywe_has_creds;
+    if (patch.mywe_service_num !== undefined) this.data.hub.mywe_service_num = String(patch.mywe_service_num || '');
+    if (patch.mywe_pwd_enc !== undefined) this.data.hub.mywe_pwd_enc = String(patch.mywe_pwd_enc || '');
+    if (patch.mywe_last_sync !== undefined) this.data.hub.mywe_last_sync = Number(patch.mywe_last_sync) || 0;
+    if (patch.mywe_last_status !== undefined) this.data.hub.mywe_last_status = String(patch.mywe_last_status || '');
+    if (patch.mywe_last_url !== undefined) this.data.hub.mywe_last_url = String(patch.mywe_last_url || '');
     this._save();
     return this.data.hub;
   }
