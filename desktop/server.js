@@ -336,29 +336,40 @@ class HubServer {
   pushUdpToDevice(dev, payloadObj) {
     if (!dev || !dev.token) return false;
     try {
+      const st = this.store.getState();
+      const port = st.hub.port || 47830;
+      const physNics = getLocalLanIps().filter(x => !x.virtual);
+      const primaryIp = physNics.length ? physNics[0].ip : '';
       const msg = Buffer.from(JSON.stringify({
         device_id: dev.device_id,
         token: dev.token,
+        lan_url: primaryIp ? `http://${primaryIp}:${port}` : undefined,
         ...payloadObj
       }), 'utf8');
-      const sock = dgram.createSocket('udp4');
-      sock.bind(0, () => {
-        try { sock.setBroadcast(true); } catch (_) {}
-        const targets = new Set();
-        if (dev.last_ip && dev.last_ip !== '127.0.0.1') targets.add(dev.last_ip);
-        for (const nic of getLocalLanIps()) {
-          if (!nic.virtual) targets.add(subnetBroadcast(nic.ip, nic.netmask));
-        }
-        targets.add('255.255.255.255');
-        let pending = targets.size;
-        for (const tIp of targets) {
-          sock.send(msg, 0, msg.length, PUSH_PORT, tIp, () => {
-            pending -= 1;
-            if (pending <= 0) { try { sock.close(); } catch (_) {} }
-          });
-        }
-        setTimeout(() => { try { sock.close(); } catch (_) {} }, 1000);
-      });
+
+      // Bind a UDP socket explicitly to EACH active physical LAN/Wi-Fi IP so Karing TUN (default route)
+      // NEVER swallows local subnet broadcasts (192.168.1.255) or unicast phone wake-ups!
+      const bindIps = physNics.length ? physNics.map(n => n.ip) : ['0.0.0.0'];
+      for (const bindIp of bindIps) {
+        const nic = physNics.find(n => n.ip === bindIp);
+        const sock = dgram.createSocket('udp4');
+        sock.on('error', () => { try { sock.close(); } catch (_) {} });
+        sock.bind(0, bindIp, () => {
+          try { sock.setBroadcast(true); } catch (_) {}
+          const targets = new Set();
+          if (dev.last_ip && dev.last_ip !== '127.0.0.1') targets.add(dev.last_ip);
+          if (nic) targets.add(subnetBroadcast(nic.ip, nic.netmask));
+          targets.add('255.255.255.255');
+          let pending = targets.size;
+          for (const tIp of targets) {
+            sock.send(msg, 0, msg.length, PUSH_PORT, tIp, () => {
+              pending -= 1;
+              if (pending <= 0) { try { sock.close(); } catch (_) {} }
+            });
+          }
+          setTimeout(() => { try { sock.close(); } catch (_) {} }, 1000);
+        });
+      }
       return true;
     } catch (_) {
       return false;

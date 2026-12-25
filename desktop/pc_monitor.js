@@ -3,7 +3,7 @@ const os = require('os');
 const { PcDeepMonitor } = require('./pc_deep_monitor');
 
 const VPN_RE = /(karing|v2ray|xray|sing-box|singbox|wintun|clash|nekobox|hiddify|wireguard|openvpn|tap-windows|\btun\b|tunnel|vpn|outline|warp|psiphon)/i;
-const IGNORE_VIRT_RE = /(hyper-v|vethernet|wsl|vmware|virtualbox|vbox|docker|loopback|teredo|isatap)/i;
+const IGNORE_VIRT_RE = /(hyper-v|vethernet|wsl|vmware|virtualbox|vbox|docker|loopback|teredo|isatap|wi-fi direct|wifi direct|local area connection\*)/i;
 
 function classifyAdapter(name, desc) {
   const s = `${name || ''} ${desc || ''}`;
@@ -36,8 +36,16 @@ function cycleStartDateStr(billingDay = 1) {
 function queryWindowsTelemetry() {
   return new Promise((resolve) => {
     const ps = `
-      $ad = @(Get-NetAdapter | Select-Object Name,InterfaceDescription,Status);
-      $st = @(Get-NetAdapterStatistics | Select-Object Name,ReceivedBytes,SentBytes);
+      $nis = [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.NetworkInterfaceType -ne 'Loopback' };
+      $ad = @();
+      $st = @();
+      foreach ($ni in $nis) {
+        $ad += [PSCustomObject]@{ Name=$ni.Name; InterfaceDescription=$ni.Description; Status=$ni.OperationalStatus.ToString() };
+        try {
+          $s = $ni.GetIPStatistics();
+          $st += [PSCustomObject]@{ Name=$ni.Name; ReceivedBytes=[int64]$s.BytesReceived; SentBytes=[int64]$s.BytesSent };
+        } catch {}
+      }
       $bt = @(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object EstimatedChargeRemaining,BatteryStatus);
       @{ adapters=$ad; stats=$st; battery=$bt } | ConvertTo-Json -Depth 4 -Compress
     `;

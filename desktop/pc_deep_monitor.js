@@ -139,16 +139,16 @@ class PcDeepMonitor {
     if (!Array.isArray(dev.pc_deep_snapshots)) dev.pc_deep_snapshots = [];
     const now = Date.now();
     const last = dev.pc_deep_snapshots[dev.pc_deep_snapshots.length - 1];
-    // Record every 10 minutes (or first snapshot of a new day)
-    if (last && last.day === tk && (now - last.ts) < 10 * 60 * 1000) return;
+    // Record every 5 minutes (or first snapshot of a new day) for sharp 1h/2h/6h/12h windows
+    if (last && last.day === tk && (now - last.ts) < 5 * 60 * 1000) return;
 
     const apps = {};
-    const topApps = Object.values(bucket.apps || {}).sort((a, b) => (b.total || 0) - (a.total || 0)).slice(0, 60);
+    const topApps = Object.values(bucket.apps || {}).sort((a, b) => (b.total || 0) - (a.total || 0)).slice(0, 100);
     for (const a of topApps) {
       apps[a.key] = { n: a.name, c: a.cat, r: a.rx || 0, x: a.tx || 0, t: a.total || 0 };
     }
     const sites = {};
-    const topSites = Object.values(bucket.sites || {}).sort((a, b) => (b.total || 0) - (a.total || 0)).slice(0, 80);
+    const topSites = Object.values(bucket.sites || {}).sort((a, b) => (b.total || 0) - (a.total || 0)).slice(0, 120);
     for (const s of topSites) {
       sites[s.domain] = { c: s.cat, a: s.app || '', r: s.rx || 0, x: s.tx || 0, t: s.total || 0 };
     }

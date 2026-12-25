@@ -214,15 +214,22 @@ class HubStore {
       };
     }
 
-    // Record compact 10-minute rolling snapshots of apps_today for 1h / 2h / 6h / 12h filtering
-    if (Array.isArray(net.apps_today) && net.apps_today.length > 0) {
+    // Record compact 5-minute rolling snapshots of apps_today for 1h / 2h / 6h / 12h filtering
+    // ONLY if this is the local PC OR a phone that actually synced recently today (never stamp stale days!)
+    const now = Date.now();
+    const lastSeenDate = dev.last_seen ? new Date(dev.last_seen) : null;
+    const lastSeenKey = lastSeenDate
+      ? `${lastSeenDate.getFullYear()}-${String(lastSeenDate.getMonth() + 1).padStart(2, '0')}-${String(lastSeenDate.getDate()).padStart(2, '0')}`
+      : '';
+    const isFreshToday = dev.is_pc || (lastSeenKey === tKey && (now - (dev.last_seen || 0)) < 20 * 60 * 1000);
+
+    if (isFreshToday && Array.isArray(net.apps_today) && net.apps_today.length > 0) {
       if (!Array.isArray(dev.recent_snapshots)) dev.recent_snapshots = [];
-      const now = Date.now();
       const lastSnap = dev.recent_snapshots[dev.recent_snapshots.length - 1];
       const sameDay = lastSnap && lastSnap.day === tKey;
-      if (!lastSnap || !sameDay || (now - lastSnap.ts) >= 10 * 60 * 1000) {
+      if (!lastSnap || !sameDay || (now - lastSnap.ts) >= 5 * 60 * 1000) {
         const appsMap = {};
-        for (const a of net.apps_today.slice(0, 25)) {
+        for (const a of net.apps_today.slice(0, 80)) {
           const k = a.pkg || a.name;
           if (!k) continue;
           appsMap[k] = {
@@ -236,10 +243,10 @@ class HubStore {
           };
         }
         dev.recent_snapshots.push({ ts: now, day: tKey, apps: appsMap });
-        const cutoff = now - 15 * 3600 * 1000;
+        const cutoff = now - 26 * 3600 * 1000;
         dev.recent_snapshots = dev.recent_snapshots.filter(s => s && s.ts >= cutoff);
-        if (dev.recent_snapshots.length > 96) {
-          dev.recent_snapshots = dev.recent_snapshots.slice(-96);
+        if (dev.recent_snapshots.length > 320) {
+          dev.recent_snapshots = dev.recent_snapshots.slice(-320);
         }
       }
     }

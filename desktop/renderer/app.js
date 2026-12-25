@@ -920,9 +920,14 @@ function renderDeviceInspector() {
     const curTodayApps = net.apps_today || [];
     const todayKey = localTodayStr();
 
-    if (!snaps.length) {
+    if (!d.is_pc && !isSyncedToday(d)) {
       windowNote = lang === 'en'
-        ? 'Hourly snapshots just started — check back after next sync (~3 min).'
+        ? 'This phone has not synced today yet — hourly usage will appear once it syncs.'
+        : 'الموبايل لم يزامن اليوم بعد — هيظهر استهلاك آخر ساعات بمجرد ما يزامن.';
+      rawApps = [];
+    } else if (!snaps.length) {
+      windowNote = lang === 'en'
+        ? 'Hourly snapshots just started — check back after next sync (~5 min).'
         : 'بدأ تسجيل اللقطات بالساعات الآن — هيظهر السحب خلال دقايق مع المزامنة الجاية.';
       rawApps = [];
     } else {
