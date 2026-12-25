@@ -258,6 +258,7 @@ function renderAll() {
   if (state.app_version) {
     document.title = `BatteryGuard Desktop Hub v${state.app_version}`;
   }
+  applyAppearance();
   renderDynamicVersionTexts();
   const hub = state.hub || {};
   const ips = state.lan_ips || [];
@@ -986,6 +987,240 @@ function renderOverview() {
 
   // 7-Day Combined Chart
   renderCombined7dChart(devs);
+
+  // Modern Layout Hero (Bento / Command / Executive)
+  renderModernOverview(devs);
+}
+
+function applyAppearance() {
+  const hub = (state && state.hub) || {};
+  const layout = hub.ui_layout || 'command';
+  const palette = hub.ui_palette || 'nordic';
+  const mode = hub.ui_mode || 'dark';
+  const root = document.documentElement;
+  root.setAttribute('data-layout', layout);
+  root.setAttribute('data-palette', palette);
+  root.setAttribute('data-mode', mode);
+
+  document.querySelectorAll('.studio-opt').forEach(b => b.classList.remove('active'));
+  const lEl = document.getElementById('lay-' + layout); if (lEl) lEl.classList.add('active');
+  const pEl = document.getElementById('pal-' + palette); if (pEl) pEl.classList.add('active');
+  const mEl = document.getElementById('mod-' + mode); if (mEl) mEl.classList.add('active');
+}
+
+function toggleStudioPopover() {
+  const p = document.getElementById('studioPopover');
+  if (p) p.classList.toggle('open');
+}
+
+async function setUiAppearance(patch) {
+  await bgHub.updateHub(patch);
+  applyAppearance();
+  renderOverview();
+}
+
+function toggleClassicDetails() {
+  const wrap = document.getElementById('overviewClassicWrap');
+  const btn = document.getElementById('btnToggleClassicCards');
+  if (!wrap) return;
+  const open = wrap.style.display === 'none';
+  wrap.style.display = open ? 'block' : 'none';
+  if (btn) btn.textContent = open
+    ? '▲ إخفاء أدوات My WE والمعايرة والتفاصيل'
+    : '⚙ عرض أدوات My WE والمعايرة والتفاصيل الكاملة ▾';
+}
+
+function renderModernOverview(devs) {
+  const root = document.getElementById('overviewModernRoot');
+  if (!root || !state) return;
+  const hub = state.hub || {};
+  const layout = hub.ui_layout || 'command';
+  const pkgs = state.packages || {};
+  const dir = pkgs.direct || { enabled: true, start_date: localTodayStr(), duration_days: 30, quota_gb: 150 };
+  const cfg = pkgs.config || { enabled: true, start_date: localTodayStr(), duration_days: 30, quota_gb: 150 };
+  const uDir = computePackageUsage(devs, dir, 'direct');
+  const uCfg = computePackageUsage(devs, cfg, 'config');
+  const totQuota = (dir.enabled ? uDir.quotaBytes : 0) + (cfg.enabled ? uCfg.quotaBytes : 0);
+  const totRem = Math.max(0, (dir.enabled ? uDir.remaining : 0) + (cfg.enabled ? uCfg.remaining : 0));
+  const dirRemPct = Math.max(0, Math.min(100, Math.round((uDir.remaining * 100) / Math.max(1, uDir.quotaBytes))));
+  const cfgRemPct = Math.max(0, Math.min(100, Math.round((uCfg.remaining * 100) / Math.max(1, uCfg.quotaBytes))));
+  const todayAllWifi = devs.reduce((s, d) => s + todayWifiOf(d), 0);
+  const latestCode = (state?.ota_apk?.versionCode) || 0;
+
+  const uCfgMap = {}, uDirMap = {};
+  for (const r of uCfg.perDevice) uCfgMap[r.id] = r.bytes;
+  for (const r of uDir.perDevice) uDirMap[r.id] = r.bytes;
+
+  const dirForecast = uDir.willRunOutEarly
+    ? `🔮 هتخلص يوم ${uDir.estEndDate} ⚠`
+    : `🔮 هتكفيك لآخر الشهر ✅`;
+  const cfgForecast = uCfg.willRunOutEarly
+    ? `🔮 هتخلص يوم ${uCfg.estEndDate} ⚠`
+    : `🔮 هتكفيك لآخر الشهر ✅`;
+
+  const myWeQuickBtn = `<button class="btn sm blue" onclick="openMyWe()">🌐 My WE</button>
+    <button class="btn sm primary" onclick="extractMyWe()">📥 سحب الرصيد</button>`;
+
+  if (layout === 'bento') {
+    const avatarsHtml = devs.map((d, i) => {
+      const col = DEVICE_COLORS[i % DEVICE_COLORS.length];
+      const name = (d.owner && d.owner.trim()) ? d.owner.trim() : d.alias;
+      const tW = todayWifiOf(d);
+      const isOut = !d.is_pc && latestCode > 0 && (d.app_code || 0) < latestCode;
+      return `<div class="bento-av" onclick="switchView('device','${esc(d.device_id)}')">
+        <div class="bento-av-ico" style="background:${col}22;color:${col};">${d.is_pc ? '💻' : '📱'}</div>
+        <div style="min-width:0;flex:1;">
+          <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:5px;">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(name)}</span>
+            ${!d.is_pc ? `<span class="badge ${isOut?'amber':'green'}" style="font-size:9px;padding:1px 5px;">v${esc(d.app_ver||'1.3')}</span>` : ''}
+          </div>
+          <div style="font-size:11px;color:var(--muted);">اليوم: <strong class="num" style="color:var(--text);">${fmtBytes(tW)}</strong> • ${d.is_pc ? 'مباشر' : fmtAgo(d.last_seen)}</div>
+        </div>
+      </div>`;
+    }).join('');
+
+    root.innerHTML = `
+      <div class="bento-avatars">${avatarsHtml}</div>
+      <div class="bento-grid">
+        <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;">
+          <div class="card-hdr" style="margin-bottom:4px;"><span class="card-title" style="color:var(--blue);">🌐 باقة النت العادي</span><span class="badge blue">تجديد ${esc(uDir.endDate)}</span></div>
+          <div class="ring-box">
+            <div class="radial-ring" style="background:conic-gradient(var(--blue) 0% ${dirRemPct}%, var(--card2) ${dirRemPct}% 100%);">
+              <div class="radial-in"><strong class="num" style="font-size:19px;">${(uDir.remaining/1073741824).toFixed(1)}</strong><span style="font-size:10px;color:var(--muted);">GB متبقي</span></div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;flex:1;">
+              <div style="font-size:12px;color:var(--muted);">من إجمالي <strong class="num" style="color:var(--text);">${dir.quota_gb} GB</strong></div>
+              <span class="badge ${uDir.willRunOutEarly?'amber':'green'}">${dirForecast}</span>
+              <div style="font-size:11.5px;color:var(--muted);">الحد الآمن: <strong class="num" style="color:var(--text);">${fmtBytes(uDir.safeDaily)}/يوم</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;">
+          <div class="card-hdr" style="margin-bottom:4px;"><span class="card-title" style="color:var(--purple);">🔒 باقة الكونفيج (PS)</span><span class="badge purple">تجديد ${esc(uCfg.endDate)}</span></div>
+          <div class="ring-box">
+            <div class="radial-ring" style="background:conic-gradient(var(--purple) 0% ${cfgRemPct}%, var(--card2) ${cfgRemPct}% 100%);">
+              <div class="radial-in"><strong class="num" style="font-size:19px;">${(uCfg.remaining/1073741824).toFixed(1)}</strong><span style="font-size:10px;color:var(--muted);">GB متبقي</span></div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;flex:1;">
+              <div style="font-size:12px;color:var(--muted);">من إجمالي <strong class="num" style="color:var(--text);">${cfg.quota_gb} GB</strong></div>
+              <span class="badge ${uCfg.willRunOutEarly?'amber':'green'}">${cfgForecast}</span>
+              <div style="font-size:11.5px;color:var(--muted);">الحد الآمن: <strong class="num" style="color:var(--text);">${fmtBytes(uCfg.safeDaily)}/يوم</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0;border-color:var(--accent);display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <div style="font-size:12px;color:var(--muted);">إجمالي المتبقي في البيت</div>
+            <div class="num" style="font-size:32px;font-weight:900;color:var(--accent-txt);margin:2px 0;">${(totRem/1073741824).toFixed(2)} <span style="font-size:14px;">GB</span></div>
+            <div style="font-size:11.5px;color:var(--muted);">من إجمالي ${(totQuota/1073741824).toFixed(0)} GB • سحب اليوم: <strong class="num" style="color:var(--text);">${fmtBytes(todayAllWifi)}</strong></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">${myWeQuickBtn}</div>
+        </div>
+      </div>`;
+  } else if (layout === 'executive') {
+    const rows = devs.map((d) => {
+      const name = (d.owner && d.owner.trim()) ? `${d.owner.trim()} (${d.alias})` : d.alias;
+      const isOut = !d.is_pc && latestCode > 0 && (d.app_code || 0) < latestCode;
+      const online = d.is_pc || (Date.now() - (d.last_seen || 0)) < 20 * 60 * 1000;
+      const b = d.battery || {};
+      return `<tr style="cursor:pointer;" onclick="switchView('device','${esc(d.device_id)}')">
+        <td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${online?'#10B981':'#F59E0B'};margin-inline-end:6px;"></span><strong>${d.is_pc?'💻':'📱'} ${esc(name)}</strong></td>
+        <td>${d.is_pc ? `<span class="badge green">${d.network?.pc_deep?.probe_running ? 'ETW حي' : 'PC'}</span>` : `<span class="badge ${isOut?'amber':'green'}">v${esc(d.app_ver||'1.3')}${isOut?' ⬆':' ✓'}</span>`}</td>
+        <td class="num"><strong>${fmtBytes(todayWifiOf(d))}</strong></td>
+        <td class="num" style="color:var(--purple);">${fmtBytes(uCfgMap[d.device_id] || 0)}</td>
+        <td class="num" style="color:var(--blue);">${fmtBytes(uDirMap[d.device_id] || 0)}</td>
+        <td class="num">${b.level ?? '--'}% ${b.charging ? '⚡' : ''}</td>
+        <td style="color:var(--muted);font-size:12px;">${d.is_pc ? 'مباشر' : fmtAgo(d.last_seen)}</td>
+      </tr>`;
+    }).join('');
+
+    root.innerHTML = `
+      <div class="exec-hero">
+        <div>
+          <div style="font-size:12px;color:var(--muted);">الرصيد الكلي المتبقي (My WE)</div>
+          <div class="num" style="font-size:34px;font-weight:900;color:var(--accent-txt);">${(totRem/1073741824).toFixed(2)} <span style="font-size:15px;">GB</span></div>
+          <div style="display:flex;gap:7px;margin-top:8px;">${myWeQuickBtn}</div>
+        </div>
+        <div class="exec-div">
+          <div style="display:flex;justify-content:space-between;font-size:13px;"><span>🌐 باقة النت العادي</span><strong class="num" style="color:var(--blue);">${(uDir.remaining/1073741824).toFixed(2)} / ${dir.quota_gb} GB</strong></div>
+          <div class="bar-track" style="margin:8px 0;"><div class="bar-fill" style="width:${dirRemPct}%;background:var(--blue);"></div></div>
+          <div style="font-size:11.5px;color:var(--muted);">${dirForecast} • حد آمن ${fmtBytes(uDir.safeDaily)}/يوم</div>
+        </div>
+        <div class="exec-div">
+          <div style="display:flex;justify-content:space-between;font-size:13px;"><span>🔒 باقة الكونفيج (PS)</span><strong class="num" style="color:var(--purple);">${(uCfg.remaining/1073741824).toFixed(2)} / ${cfg.quota_gb} GB</strong></div>
+          <div class="bar-track" style="margin:8px 0;"><div class="bar-fill" style="width:${cfgRemPct}%;background:var(--purple);"></div></div>
+          <div style="font-size:11.5px;color:var(--muted);">${cfgForecast} • حد آمن ${fmtBytes(uCfg.safeDaily)}/يوم</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-hdr"><span class="card-title">📋 كل أجهزة الشبكة في نظرة واحدة</span><span class="badge muted">اضغط على أي جهاز للتفاصيل</span></div>
+        <div style="overflow-x:auto;">
+          <table class="app-table">
+            <thead><tr><th>الجهاز</th><th>الإصدار</th><th>اليوم</th><th>شحنة PS</th><th>شحنة العادي</th><th>البطارية</th><th>آخر تحديث</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      </div>`;
+  } else {
+    // COMMAND CENTER SPLIT-VIEW (Default!)
+    const devCards = devs.map((d, i) => {
+      const col = DEVICE_COLORS[i % DEVICE_COLORS.length];
+      const name = (d.owner && d.owner.trim()) ? d.owner.trim() : d.alias;
+      const isOut = !d.is_pc && latestCode > 0 && (d.app_code || 0) < latestCode;
+      const b = d.battery || {};
+      return `<div class="lb-row" style="border-inline-start:4px solid ${col};margin-bottom:9px;" onclick="switchView('device','${esc(d.device_id)}')">
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <strong style="font-size:13.5px;">${d.is_pc?'💻':'📱'} ${esc(name)}</strong>
+            ${d.is_pc ? `<span class="badge green">${d.network?.pc_deep?.probe_running ? 'ETW نشط' : 'PC'}</span>` : `<span class="badge ${isOut?'amber':'green'}">v${esc(d.app_ver||'1.3')}${isOut?' ⬆':' ✓'}</span>`}
+            ${d.network?.vpn_active ? `<span class="badge purple">🔒 VPN</span>` : ''}
+          </div>
+          <div style="font-size:11px;color:var(--muted);margin-top:4px;">اليوم: <strong class="num" style="color:var(--text);">${fmtBytes(todayWifiOf(d))}</strong> • 🔋 ${b.level ?? '--'}% • ${d.is_pc ? 'مباشر' : fmtAgo(d.last_seen)}</div>
+        </div>
+        <div style="text-align:end;">
+          <div class="num" style="font-size:15px;font-weight:900;color:${col};">${fmtBytes(uCfgMap[d.device_id] || d.network?.month?.wifi_total || 0)}</div>
+          <div style="font-size:10.5px;color:var(--muted);">شحنة PS</div>
+        </div>
+      </div>`;
+    }).join('');
+
+    root.innerHTML = `
+      <div class="cmd-split">
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <div class="card" style="margin-bottom:0;border-color:var(--accent);">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+              <div>
+                <div style="font-size:12px;color:var(--muted);">الرصيد المتبقي الكلي (My WE)</div>
+                <div class="num" style="font-size:36px;font-weight:900;color:var(--accent-txt);line-height:1.1;">${(totRem/1073741824).toFixed(2)} <span style="font-size:15px;color:var(--muted);">GB</span></div>
+              </div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;">${myWeQuickBtn}</div>
+            </div>
+            <div class="grid2" style="margin-top:14px;margin-bottom:0;gap:12px;">
+              <div style="background:var(--card2);padding:12px;border-radius:13px;border:1px solid var(--border);">
+                <div style="display:flex;justify-content:space-between;font-size:12.5px;"><span>🌐 العادي</span><strong class="num" style="color:var(--blue);">${(uDir.remaining/1073741824).toFixed(2)} / ${dir.quota_gb} GB</strong></div>
+                <div class="bar-track" style="margin:7px 0;"><div class="bar-fill" style="width:${dirRemPct}%;background:var(--blue);"></div></div>
+                <div style="font-size:11px;color:var(--muted);">${dirForecast} • حد ${fmtBytes(uDir.safeDaily)}/يوم</div>
+              </div>
+              <div style="background:var(--card2);padding:12px;border-radius:13px;border:1px solid var(--border);">
+                <div style="display:flex;justify-content:space-between;font-size:12.5px;"><span>🔒 الكونفيج (PS)</span><strong class="num" style="color:var(--purple);">${(uCfg.remaining/1073741824).toFixed(2)} / ${cfg.quota_gb} GB</strong></div>
+                <div class="bar-track" style="margin:7px 0;"><div class="bar-fill" style="width:${cfgRemPct}%;background:var(--purple);"></div></div>
+                <div style="font-size:11px;color:var(--muted);">${cfgForecast} • حد ${fmtBytes(uCfg.safeDaily)}/يوم</div>
+              </div>
+            </div>
+          </div>
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-hdr"><span class="card-title">📊 سحب اليوم (كل الأجهزة)</span><span class="badge blue num">${fmtBytes(todayAllWifi)}</span></div>
+            <div style="font-size:12px;color:var(--muted);">تجديد العادي: <strong>${esc(uDir.endDate)}</strong> • تجديد PS: <strong>${esc(uCfg.endDate)}</strong></div>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-hdr"><span class="card-title">🏆 الأجهزة الحية (${devs.length})</span><span class="badge muted">اضغط للتفاصيل</span></div>
+          ${devCards}
+        </div>
+      </div>`;
+  }
 }
 
 function renderCombined7dChart(devs) {

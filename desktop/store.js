@@ -105,7 +105,10 @@ class HubStore {
         usb_token: randomToken(),
         auto_link: true,
         lang: 'ar',
-        theme: 'emerald'
+        theme: 'emerald',
+        ui_layout: 'command',
+        ui_palette: 'nordic',
+        ui_mode: 'dark'
       },
       household: {
         enabled: true,
@@ -308,6 +311,9 @@ class HubStore {
     if (patch.custom_apk_code !== undefined) this.data.hub.custom_apk_code = Number(patch.custom_apk_code) || 0;
     if (patch.lang === 'ar' || patch.lang === 'en') this.data.hub.lang = patch.lang;
     if (['emerald', 'sky', 'violet'].includes(patch.theme)) this.data.hub.theme = patch.theme;
+    if (['bento', 'command', 'executive', 'classic'].includes(patch.ui_layout)) this.data.hub.ui_layout = patch.ui_layout;
+    if (['nordic', 'royal', 'gold', 'emerald'].includes(patch.ui_palette)) this.data.hub.ui_palette = patch.ui_palette;
+    if (['dark', 'light'].includes(patch.ui_mode)) this.data.hub.ui_mode = patch.ui_mode;
     if (typeof patch.mywe_auto_sync === 'boolean') this.data.hub.mywe_auto_sync = patch.mywe_auto_sync;
     if (typeof patch.mywe_has_creds === 'boolean') this.data.hub.mywe_has_creds = patch.mywe_has_creds;
     if (patch.mywe_service_num !== undefined) this.data.hub.mywe_service_num = String(patch.mywe_service_num || '');
