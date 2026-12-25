@@ -54,7 +54,8 @@ const EXTRACT_SCRIPT = `
   let directRem = null, directDate = null, directRaw = '';
 
   const PS_RE = /(\\bps\\b|playstation|play\\s*station|gaming|بلاي\\s*ستيشن|ألعاب|العاب)/i;
-  const MAIN_RE = /(main\\s*quota|الباقة الأساسية|الباقه الاساسيه|الأساسية|الاساسية|we\\s*space|super|mega|ultra|max|الإنترنت المنزلي|الانترنت المنزلي|basic)/i;
+  const MAIN_RE = /(main\\s*quota|main\\s*plan|current\\s*plan|الباقة الأساسية|الباقة الاساسية|الباقه الاساسيه|الأساسية|الاساسية|we\\s*space|super|سوبر|mega|ميجا|ultra|max|الإنترنت المنزلي|الانترنت المنزلي|basic)/i;
+  const IGNORE_ADDON_RE = /(router|راوتر|premium|watch\\s*it|shahid|شاهد|jawwy|anghami)/i;
 
   for (const blk of blocks) {
     const isPs = PS_RE.test(blk);
@@ -93,12 +94,13 @@ const EXTRACT_SCRIPT = `
     const t = (el.textContent || '').replace(/\\s+/g, ' ').trim();
     if (!t || t.length < 10 || t.length > 350) continue;
     if (!/(renew|expir|تجديد|انتهاء|تنتهي|ينتهي|valid)/i.test(t)) continue;
+    if (IGNORE_ADDON_RE.test(t) && !PS_RE.test(t) && !MAIN_RE.test(t)) continue;
     const dt = extractDateFromBlock(t);
     if (!dt) continue;
     const isPs = PS_RE.test(t);
     const isMain = MAIN_RE.test(t);
     if (isPs && !isMain && !psDate) psDate = dt;
-    else if ((isMain || !isPs) && !directDate) directDate = dt;
+    else if (isMain && !isPs && !directDate) directDate = dt;
   }
 
   // Fallback: if neither separated card nor date found, check if we're on another page
