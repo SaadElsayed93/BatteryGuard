@@ -697,9 +697,11 @@ async function extractMyWe() {
   const r = await bgHub.myWeExtract();
   if (r && r.ok) {
     const parts = [];
-    if (r.direct_remaining_gb != null) parts.push(`${lang==='en'?'Direct':'العادي'}: ${r.direct_remaining_gb} GB`);
-    if (r.ps_remaining_gb != null) parts.push(`PS: ${r.ps_remaining_gb} GB`);
-    toast((lang === 'en' ? 'Synced from My WE ✓ — ' : 'تم سحب وتحديث الرصيد من My WE ✓ — ') + parts.join(' • '));
+    if (r.direct_remaining_gb != null) parts.push(`${lang==='en'?'Direct':'العادي'}: ${r.direct_remaining_gb} GB${r.direct_renewal_date ? ' ('+r.direct_renewal_date+')' : ''}`);
+    else if (r.direct_renewal_date) parts.push(`${lang==='en'?'Direct Renewal':'تجديد العادي'}: ${r.direct_renewal_date}`);
+    if (r.ps_remaining_gb != null) parts.push(`PS: ${r.ps_remaining_gb} GB${r.ps_renewal_date ? ' ('+r.ps_renewal_date+')' : ''}`);
+    else if (r.ps_renewal_date) parts.push(`${lang==='en'?'PS Renewal':'تجديد PS'}: ${r.ps_renewal_date}`);
+    toast((lang === 'en' ? 'Synced from My WE ✓ — ' : 'تم سحب وتحديث البيانات من My WE ✓ — ') + parts.join(' • '));
   } else if (r && r.reason === 'WINDOW_CLOSED') {
     toast(lang === 'en' ? 'Click "Open My WE" first!' : 'اضغط "فتح My WE" الأول وادخل تابة الاستهلاك!');
   } else if (r && r.reason === 'LOGIN_REQUIRED') {

@@ -89,11 +89,16 @@ const EXTRACT_SCRIPT = `
     }
   }
 
-  // Also scan for Renewal Date blocks (e.g. on My Plan / Subscriptions / Overview renewal cards)
+  // Also scan for Renewal Date blocks — sort SMALLEST card first so inner cards match before outer wrappers!
+  const dateBlocks = [];
   for (const el of els) {
     const t = (el.textContent || '').replace(/\\s+/g, ' ').trim();
-    if (!t || t.length < 10 || t.length > 350) continue;
+    if (!t || t.length < 15 || t.length > 500) continue;
     if (!/(renew|expir|تجديد|انتهاء|تنتهي|ينتهي|valid)/i.test(t)) continue;
+    dateBlocks.push(t);
+  }
+  dateBlocks.sort((a, b) => a.length - b.length);
+  for (const t of dateBlocks) {
     if (IGNORE_ADDON_RE.test(t) && !PS_RE.test(t) && !MAIN_RE.test(t)) continue;
     const dt = extractDateFromBlock(t);
     if (!dt) continue;
@@ -101,6 +106,7 @@ const EXTRACT_SCRIPT = `
     const isMain = MAIN_RE.test(t);
     if (isPs && !isMain && !psDate) psDate = dt;
     else if (isMain && !isPs && !directDate) directDate = dt;
+    if (psDate && directDate) break;
   }
 
   // Fallback: if neither separated card nor date found, check if we're on another page
