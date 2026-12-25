@@ -5,12 +5,14 @@ const fs = require('fs');
 const { HubStore } = require('./store');
 const { HubServer, getLocalLanIps } = require('./server');
 const { PcMonitor } = require('./pc_monitor');
+const { MyWeSync } = require('./mywe_sync');
 const usbSync = require('./usb_sync');
 
 let mainWindow = null;
 let store = null;
 let server = null;
 let pcMonitor = null;
+let myWeSync = null;
 
 function pushStateToRenderer() {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -81,6 +83,8 @@ app.whenReady().then(() => {
     }
   });
   pcMonitor.start();
+  myWeSync = new MyWeSync(store, () => pushStateToRenderer());
+  myWeSync.start();
   createWindow();
 
   app.on('activate', () => {
@@ -89,6 +93,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  if (myWeSync) myWeSync.stop();
   if (pcMonitor) pcMonitor.stop();
   if (server) server.stop();
   if (process.platform !== 'darwin') app.quit();
@@ -358,6 +363,18 @@ ipcMain.handle('pc-probe-stop', async () => {
 ipcMain.handle('pc-probe-autostart', async (_, enable) => {
   if (!pcMonitor || !pcMonitor.deep) return { ok: false };
   const res = await pcMonitor.deep.setAutoStartTask(!!enable);
+  pushStateToRenderer();
+  return res;
+});
+
+ipcMain.handle('mywe-open', () => {
+  if (!myWeSync) return { ok: false };
+  return myWeSync.openWindow(mainWindow);
+});
+
+ipcMain.handle('mywe-extract', async () => {
+  if (!myWeSync) return { ok: false, reason: 'UNAVAILABLE' };
+  const res = await myWeSync.extractFromOpenWindow();
   pushStateToRenderer();
   return res;
 });

@@ -23,5 +23,7 @@ contextBridge.exposeInMainWorld('bgHub', {
   syncAllDevices: () => ipcRenderer.invoke('sync-all-devices'),
   pcProbeStart: () => ipcRenderer.invoke('pc-probe-start'),
   pcProbeStop: () => ipcRenderer.invoke('pc-probe-stop'),
-  pcProbeAutoStart: (enable) => ipcRenderer.invoke('pc-probe-autostart', enable)
+  pcProbeAutoStart: (enable) => ipcRenderer.invoke('pc-probe-autostart', enable),
+  myWeOpen: () => ipcRenderer.invoke('mywe-open'),
+  myWeExtract: () => ipcRenderer.invoke('mywe-extract')
 });

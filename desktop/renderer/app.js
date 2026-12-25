@@ -465,11 +465,32 @@ function computePackageUsage(devs, pkg, kind) {
   const remaining = Math.max(0, quotaBytes - totalUsed);
   const pct = Math.min(100, (totalUsed * 100) / quotaBytes);
   const avgDaily = totalUsed / elapsedDays;
-  const estDaysLeft = avgDaily > 1048576 ? Math.floor(remaining / avgDaily) : daysLeft;
+
+  // Smart Forecast: use recent 7-day active burn rate if available, else overall avgDaily
+  const dayTotals = {};
+  for (const d of devs) {
+    for (const [dk, row] of Object.entries(d.daily_ledger || {})) {
+      if (dk < start || dk > today) continue;
+      const b = kind === 'config' ? (row.vpn || 0) : (pkg.include_vpn ? (row.wifi || 0) : (row.direct || 0));
+      if (b > 0) dayTotals[dk] = (dayTotals[dk] || 0) + b;
+    }
+  }
+  const recentDayVals = Object.keys(dayTotals).sort().slice(-7).map(k => dayTotals[k]);
+  const recentDaily = recentDayVals.length >= 2
+    ? (recentDayVals.reduce((a, b) => a + b, 0) / recentDayVals.length)
+    : avgDaily;
+  const burnRate = recentDaily > 1048576 ? recentDaily : avgDaily;
+  const estDaysLeft = burnRate > 1048576 ? Math.floor(remaining / burnRate) : daysLeft;
+  const estEndDate = addDaysStr(today, estDaysLeft);
+  const safeDaily = remaining / Math.max(1, daysLeft);
+  const projectedLeft = Math.max(0, remaining - burnRate * daysLeft);
+  const willRunOutEarly = burnRate > 1048576 && daysLeft > 0 && estDaysLeft < daysLeft;
 
   return {
     start, endDate, elapsedDays, daysLeft,
-    quotaBytes, initBytes, trackedBytes, totalUsed, remaining, pct, avgDaily, estDaysLeft, perDevice
+    quotaBytes, initBytes, trackedBytes, totalUsed, remaining, pct,
+    avgDaily, recentDaily: burnRate, estDaysLeft, estEndDate, safeDaily, projectedLeft, willRunOutEarly,
+    perDevice
   };
 }
 
@@ -577,6 +598,22 @@ function renderDualPackages(devs) {
 
       <div class="stack-bar" style="height:12px;">${segs.join('')}</div>
 
+      <!-- SMART DEPLETION FORECAST -->
+      <div style="margin-top:9px;padding:8px 10px;border-radius:10px;background:${u.willRunOutEarly ? 'rgba(245,158,11,0.1)' : 'rgba(16,185,129,0.09)'};border:1px solid ${u.willRunOutEarly ? 'rgba(245,158,11,0.35)' : 'rgba(16,185,129,0.3)'};font-size:11.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div>
+          <strong style="color:${u.willRunOutEarly ? '#FBBF24' : '#34D399'};">
+            ${u.remaining <= 0
+              ? (lang==='en'?'🔴 Package depleted!':'🔴 الباقة انتهت!')
+              : (u.willRunOutEarly
+                ? (lang==='en' ? `🔮 Est. depletion: ${u.estEndDate} (${Math.max(1, u.daysLeft - u.estDaysLeft)}d before renewal)` : `🔮 التوقع: هتخلص يوم ${u.estEndDate} (قبل التجديد بـ ${Math.max(1, u.daysLeft - u.estDaysLeft)} يوم)`)
+                : (lang==='en' ? `🔮 On track! ~${fmtBytes(u.projectedLeft)} left at renewal` : `🔮 هتكفيك لآخر الشهر وهيتبقى ~${fmtBytes(u.projectedLeft)} ✅`))}
+          </strong>
+        </div>
+        <div style="color:var(--muted);" class="num">
+          ${lang==='en'?'Safe limit: ':'الحد الآمن: '}<strong style="color:var(--text);">${fmtBytes(u.safeDaily)}/${lang==='en'?'d':'يوم'}</strong>
+        </div>
+      </div>
+
       <!-- INSTANT REMAINING GB CALIBRATION (FROM ISP / CONFIG PANEL) -->
       <div style="margin-top:10px;padding:8px 10px;border-radius:10px;background:#0B0F17;border:1px solid var(--border);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <span style="font-size:11.5px;color:var(--muted);font-weight:700;flex:1;min-width:130px;">
@@ -609,14 +646,67 @@ function renderDualPackages(devs) {
       </div>
     </div>` : '';
 
+  const hubCfg = (state && state.hub) || {};
+  const myWeBar = `
+    <div style="margin-bottom:12px;padding:10px 13px;border-radius:12px;background:linear-gradient(135deg,rgba(167,139,250,0.1),rgba(56,189,248,0.08));border:1px solid rgba(167,139,250,0.35);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:220px;">
+        <div style="font-size:12.5px;font-weight:800;color:#C4B5FD;">
+          🌐 ${lang==='en'?'My WE Live Balance Sync (Main + PS / Config)':'ربط ومزامنة My WE (الباقة الأساسية + باقة PS للكونفيج)'}
+          ${hubCfg.mywe_last_sync ? `<span class="badge green" style="font-size:10px;margin-inline-start:6px;">✓ ${fmtAgo(hubCfg.mywe_last_sync)}</span>` : ''}
+          ${hubCfg.mywe_last_status && hubCfg.mywe_last_status !== 'OK' ? `<span class="badge amber" style="font-size:10px;margin-inline-start:6px;">⚠ ${lang==='en'?'Login needed':'محتاج تسجيل دخول'}</span>` : ''}
+        </div>
+        <div style="font-size:11px;color:var(--muted);margin-top:2px;">
+          ${lang==='en'?'Open My WE → go to Usage tab (so Main & PS show separately) → click Pull Now!':'افتح My WE ← ادخل تابة الاستهلاك (عشان الأساسية وباقة PS يظهروا منفصلين) ← اضغط سحب الرصيد الآن!'}
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <label style="display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted);cursor:pointer;">
+          <input type="checkbox" ${hubCfg.mywe_auto_sync ? 'checked' : ''} onchange="toggleMyWeAutoSync(this.checked)">
+          ${lang==='en'?'Daily Auto-Sync':'تحديث يومي تلقائي'}
+        </label>
+        <button class="btn sm blue" onclick="openMyWe()">🌐 ${lang==='en'?'Open My WE':'فتح My WE'}</button>
+        <button class="btn sm primary" onclick="extractMyWe()">📥 ${lang==='en'?'Pull Main & PS Now':'سحب رصيد العادي و PS الآن'}</button>
+      </div>
+    </div>`;
+
   const bodyEl = document.getElementById('dualPackagesBody');
   const activeId = document.activeElement && document.activeElement.id;
   if (bodyEl && activeId !== 'calRem_direct' && activeId !== 'calRem_config') {
-    bodyEl.innerHTML = summaryStrip + `<div class="grid2" style="margin-bottom:0;">
+    bodyEl.innerHTML = myWeBar + summaryStrip + `<div class="grid2" style="margin-bottom:0;">
       ${renderOne('direct', dir, uDir, '#38BDF8', lang==='en'?'🌐 Direct Internet Package':'🌐 باقة النت العادي', dir.include_vpn ? (lang==='en'?'All Wi-Fi':'كل الـ Wi-Fi') : (lang==='en'?'Direct Only':'عادي فقط'))}
-      ${renderOne('config', cfg, uCfg, '#A78BFA', lang==='en'?'🔒 Config / VPN Package':'🔒 باقة الكونفيج (Karing/V2Ray)', 'VPN / Config')}
+      ${renderOne('config', cfg, uCfg, '#A78BFA', lang==='en'?'🔒 Config / VPN Package (PS)':'🔒 باقة الكونفيج (PS / Karing)', 'PS / VPN')}
     </div>`;
   }
+}
+
+async function openMyWe() {
+  await bgHub.myWeOpen();
+  toast(lang === 'en' ? 'My WE opened — go to Usage tab then click Pull Now' : 'تم فتح My WE — ادخل تابة الاستهلاك ثم اضغط "سحب رصيد العادي و PS الآن"');
+}
+
+async function extractMyWe() {
+  const r = await bgHub.myWeExtract();
+  if (r && r.ok) {
+    const parts = [];
+    if (r.direct_remaining_gb != null) parts.push(`${lang==='en'?'Direct':'العادي'}: ${r.direct_remaining_gb} GB`);
+    if (r.ps_remaining_gb != null) parts.push(`PS: ${r.ps_remaining_gb} GB`);
+    toast((lang === 'en' ? 'Synced from My WE ✓ — ' : 'تم سحب وتحديث الرصيد من My WE ✓ — ') + parts.join(' • '));
+  } else if (r && r.reason === 'WINDOW_CLOSED') {
+    toast(lang === 'en' ? 'Click "Open My WE" first!' : 'اضغط "فتح My WE" الأول وادخل تابة الاستهلاك!');
+  } else if (r && r.reason === 'LOGIN_REQUIRED') {
+    toast(lang === 'en' ? 'Please log in to My WE first' : 'سجّل دخولك في نافذة My WE الأول');
+  } else if (r && r.reason === 'OPEN_USAGE_TAB') {
+    toast(lang === 'en' ? 'Open the Usage tab in My WE so Main & PS packages appear separately!' : 'ادخل تابة "الاستهلاك" في My WE عشان الباقة الأساسية وباقة PS يظهروا منفصلين ثم اضغط سحب تاني!');
+  } else {
+    toast(lang === 'en' ? 'Could not read packages — open Usage tab and retry' : 'تأكد إنك فاتح تابة الاستهلاك في My WE وجرّب تاني');
+  }
+}
+
+async function toggleMyWeAutoSync(enabled) {
+  await bgHub.updateHub({ mywe_auto_sync: !!enabled });
+  toast(enabled
+    ? (lang === 'en' ? 'Daily My WE auto-sync enabled ✓' : 'تم تفعيل التحديث اليومي التلقائي من My WE ✓')
+    : (lang === 'en' ? 'Daily My WE auto-sync disabled' : 'تم إيقاف التحديث اليومي التلقائي من My WE'));
 }
 
 /* ===== VIEW 1: OVERVIEW ===== */

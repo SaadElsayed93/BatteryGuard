@@ -1,6 +1,6 @@
 {
   "name": "batteryguard-desktop",
-  "version": "1.6.6",
+  "version": "1.7.0",
   "description": "BatteryGuard Desktop Hub — Multi-Phone & PC Deep Per-App/Site, VPN/Config & Battery Monitor",
   "main": "main.js",
   "author": "Eng. Saad Elsayed Saad",
@@ -27,6 +27,7 @@
       "store.js",
       "pc_monitor.js",
       "pc_deep_monitor.js",
+      "mywe_sync.js",
       "usb_sync.js",
       "renderer/**/*",
       "assets/**/*"
