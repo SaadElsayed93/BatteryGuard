@@ -299,6 +299,9 @@ function renderSidebarDevices() {
     const mainTitle = (d.owner && d.owner.trim()) ? d.owner.trim() : d.alias;
     const subModel = d.is_pc ? (d.alias || d.model || 'Windows PC') : (d.model || d.alias || '');
     const vpnTag = d.network?.vpn_active ? `<span class="badge purple" style="font-size:9.5px;padding:1px 6px;">🔒 VPN</span>` : '';
+    const latestCode = (state?.ota_apk?.versionCode) || 0;
+    const isOutdated = !d.is_pc && latestCode > 0 && (d.app_code || 0) < latestCode;
+    const verTag = d.is_pc ? '' : `<span class="badge ${isOutdated ? 'amber' : 'green'}" style="font-size:9.5px;padding:1px 5px;" title="${isOutdated ? 'تحديث متاح' : 'أحدث نسخة'}">v${esc(d.app_ver || '1.3')}${isOutdated ? ' ⬆' : ' ✓'}</span>`;
     const active = (currentView === 'device' && selectedDeviceId === d.device_id) ? 'active' : '';
     const agoTxt = d.is_pc ? (lang==='en'?'Live PC':'مباشر الآن') : (lang==='en' ? `Synced ${fmtAgo(d.last_seen)}` : `تحديث: ${fmtAgo(d.last_seen)}`);
     return `<div class="dev-item ${active}" onclick="switchView('device','${esc(d.device_id)}')">
@@ -307,7 +310,7 @@ function renderSidebarDevices() {
           <span style="width:8px;height:8px;border-radius:50%;background:${col};flex-shrink:0;"></span>
           <span class="dev-item-name">${ico} ${esc(mainTitle)}</span>
         </div>
-        <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">${vpnTag}<span class="badge ${online?'green':'muted'}" style="font-size:10px;padding:1px 7px;">${lvl}%</span></div>
+        <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">${verTag}${vpnTag}<span class="badge ${online?'green':'muted'}" style="font-size:10px;padding:1px 7px;">${lvl}%</span></div>
       </div>
       <div class="dev-item-meta">
         <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:145px;">${esc(subModel)}</span>
@@ -818,6 +821,7 @@ function renderOverview() {
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <strong style="font-size:14px;">${d.is_pc ? '💻' : '📱'} ${esc(d.alias)}</strong>
             ${d.owner ? `<span class="badge green">${esc(d.owner)}</span>` : ''}
+            ${!d.is_pc ? `<span class="badge ${(d.app_code||0) < ((state?.ota_apk?.versionCode)||0) ? 'amber' : 'green'}">v${esc(d.app_ver || '1.3')}${(d.app_code||0) < ((state?.ota_apk?.versionCode)||0) ? ' ⬆' : ' ✓'}</span>` : ''}
             ${d.network?.vpn_active ? `<span class="badge purple">🔒 VPN</span>` : ''}
             <span class="badge muted">${esc(d.brand || '')} ${esc(d.model || '')}</span>
           </div>
